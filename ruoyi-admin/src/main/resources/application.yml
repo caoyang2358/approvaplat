@@ -14,8 +14,14 @@ ruoyi:
   captchaType: math
 # 开发环境配置
 server:
-  # 服务器的HTTP端口，默认为8080
+  # 服务器端口，默认为8080
   port: 8080
+  address: ${SERVER_ADDRESS:}
+  ssl:
+    enabled: ${ASSISTANT_TLS_ENABLED:false}
+    key-store: ${ASSISTANT_TLS_KEYSTORE:}
+    key-store-password: ${ASSISTANT_TLS_KEYSTORE_PASSWORD:}
+    key-store-type: PKCS12
   servlet:
     # 应用的访问路径
     context-path: /
@@ -29,6 +35,14 @@ server:
       max: 800
       # Tomcat启动初始化的线程数，默认值10
       min-spare: 100
+
+assistant:
+  enabled: ${ASSISTANT_ENABLED:false}
+  client-key: ${ASSISTANT_JAVA_SERVICE_KEY:}
+  delivery-key: ${ASSISTANT_DELIVERY_SERVICE_KEY:}
+  receiver: ${ASSISTANT_RECEIVER:https://127.0.0.1:18444/internal/assistant/events}
+  receiver-ca-file: ${ASSISTANT_RECEIVER_CA_FILE:}
+  history-allowed: ${ASSISTANT_HISTORY_ALLOWED:false}
 
 # 默认环境只启用基础健康端点；生产 Prometheus 和分组探针由受控部署覆盖配置开启。
 management:

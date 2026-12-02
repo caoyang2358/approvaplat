@@ -1,0 +1,118 @@
+{
+  "verification": "ApprovaPlat V1 T1 real-service acceptance",
+  "javaArtifactSha256": "2aa0734367fe90bace3c412fed60dd449f56cfd47dfe2476c2616dbe67ac5a3d",
+  "employeeDeploymentComparison": {
+    "A": {
+      "t0PairCount": 5,
+      "t1PairCount": 5,
+      "exactPairMatch": true,
+      "pairs": [
+        {
+          "definitionId": "a:3:780080cc-e71e-11f1-b169-88aedd95688e",
+          "deploymentId": "77eaaed9-e71e-11f1-b169-88aedd95688e"
+        },
+        {
+          "definitionId": "b:1:8a07862c-e71e-11f1-b169-88aedd95688e",
+          "deploymentId": "89fbc659-e71e-11f1-b169-88aedd95688e"
+        },
+        {
+          "definitionId": "t0_261202_equipment:1:1996b86f-ee48-11f1-811f-88aedd95688e",
+          "deploymentId": "19868bcc-ee48-11f1-811f-88aedd95688e"
+        },
+        {
+          "definitionId": "t0_261202_expense:1:19634c4f-ee48-11f1-811f-88aedd95688e",
+          "deploymentId": "1957b38c-ee48-11f1-811f-88aedd95688e"
+        },
+        {
+          "definitionId": "t0_261202_travel:1:192a13cf-ee48-11f1-811f-88aedd95688e",
+          "deploymentId": "1904d88c-ee48-11f1-811f-88aedd95688e"
+        }
+      ]
+    },
+    "B": {
+      "t0PairCount": 4,
+      "t1PairCount": 4,
+      "exactPairMatch": true,
+      "pairs": [
+        {
+          "definitionId": "a:3:780080cc-e71e-11f1-b169-88aedd95688e",
+          "deploymentId": "77eaaed9-e71e-11f1-b169-88aedd95688e"
+        },
+        {
+          "definitionId": "b:1:8a07862c-e71e-11f1-b169-88aedd95688e",
+          "deploymentId": "89fbc659-e71e-11f1-b169-88aedd95688e"
+        },
+        {
+          "definitionId": "t0_261202_equipment:1:1996b86f-ee48-11f1-811f-88aedd95688e",
+          "deploymentId": "19868bcc-ee48-11f1-811f-88aedd95688e"
+        },
+        {
+          "definitionId": "t0_261202_travel:1:192a13cf-ee48-11f1-811f-88aedd95688e",
+          "deploymentId": "1904d88c-ee48-11f1-811f-88aedd95688e"
+        }
+      ]
+    }
+  },
+  "mcpTransport": {
+    "eventDeliveries": 11,
+    "employeeContextRequests": 11,
+    "initialize": 10,
+    "notificationsInitialized": 10,
+    "toolsList": 10,
+    "toolsCall": 10,
+    "toolCallHttpStatuses": {
+      "200": 8,
+      "401": 1,
+      "403": 1
+    },
+    "modelVisibleBusinessTools": [
+      "list_startable_processes"
+    ],
+    "registryContractAndDigestChecks": "passed",
+    "internalToolsHidden": "passed"
+  },
+  "identityAndAccess": {
+    "twoNormalEmployeesWithDifferentRoles": "passed",
+    "parallelEmployeeSessionsAndRuns": "passed",
+    "crossEmployeeSessionAccessHttpStatus": 403,
+    "discoveryThenPermissionRevocationJavaHttpStatus": 403,
+    "permissionRevocationWebHttpStatus": 502,
+    "logoutInvalidatesOriginalLoginApplicationCode": 401,
+    "newLoginResumesOwnedSession": "passed",
+    "eventExpiryAndTerminalClose": "passed",
+    "activeEventBodySessionMismatchHttpStatus": 403,
+    "redisIdentityOutageJavaHttpStatus": 503,
+    "redisIdentityOutageWebHttpStatus": 502,
+    "redisRestored": true
+  },
+  "privateTransport": {
+    "javaHttps": "passed",
+    "pythonHttps": "passed",
+    "serviceKeyDirectionAndDuplicateHeaderChecks": "passed",
+    "originAndAuthorizationHeaderChecks": "passed",
+    "publicWebProxyIsolation": "passed",
+    "webProxyToJavaTlsCertificateValidation": "passed"
+  },
+  "businessWriteCounts": {
+    "tables": [
+      "ACT_HI_PROCINST",
+      "ACT_RU_EXECUTION",
+      "wf_process_draft",
+      "wf_attachment_upload"
+    ],
+    "before": [3, 0, 8, 0],
+    "after": [3, 0, 8, 0],
+    "unchanged": true
+  },
+  "temporaryArtifacts": {
+    "syntheticEmployees": "platform logical delete by exact IDs; role/post links and Redis login keys verified absent",
+    "t0DeploymentsModelsAndCategory": "platform service cleanup by exact IDs; original a/b deployments preserved",
+    "assistantEventAndSessionRows": "removed after T1 reconciliation",
+    "localCredentialsTlsAndRawTrace": "removed after evidence archival",
+    "modelCalls": 0
+  },
+  "uncovered": [
+    "A valid event held across a Java or Python process restart was not separately fault-injected.",
+    "Redis delegated-key write count was not independently instrumented. The implementation reads the original login without renewal and creates no employee approval token."
+  ]
+}

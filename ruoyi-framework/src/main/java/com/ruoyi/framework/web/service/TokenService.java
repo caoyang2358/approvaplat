@@ -539,6 +539,12 @@ public class TokenService
         return token;
     }
 
+    /** Read exactly the login bound to a delivered employee event without renewing its TTL. */
+    public LoginUser readOriginalLogin(String loginRef)
+    {
+        return redisCache.getCacheObject(getTokenKey(loginRef));
+    }
+
     private String getTokenKey(String uuid)
     {
         return CacheConstants.LOGIN_TOKEN_KEY + uuid;

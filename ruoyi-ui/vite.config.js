@@ -1,5 +1,8 @@
 import { defineConfig, loadEnv } from 'vite'
 import path from 'path'
+import fs from 'node:fs'
+import https from 'node:https'
+import { allowWebRequest } from './proxy/assistant-boundary.mjs'
 import createVitePlugins from './plugins'
 
 /**
@@ -14,12 +17,32 @@ export default defineConfig((configEnv) => {
   const { VITE_APP_ENV } = env
   // 本机隔离 E2E 可显式切换真实后端，其余开发环境保持 8080 默认入口。
   const baseUrl = process.env.VITE_PROXY_TARGET?.trim() || env.VITE_PROXY_TARGET?.trim() || 'http://localhost:8080'
+  const backendProxy = process.env.VITE_PROXY_TLS === 'true'
+    ? {
+        target: baseUrl,
+        changeOrigin: true,
+        secure: true,
+        agent: new https.Agent({
+          ca: fs.readFileSync(process.env.VITE_PROXY_CA_FILE),
+          rejectUnauthorized: true
+        })
+      }
+    : { target: baseUrl, changeOrigin: true }
   return {
     // 部署生产环境和开发环境下的URL。
     // 默认情况下，vite 会假设你的应用是被部署在一个域名的根路径上
     // 如果应用部署在子路径中，需要将 base 设置为对应的公共路径。
     base: VITE_APP_ENV === 'production' ? '/' : '/',
-    plugins: createVitePlugins(env, command === 'build'),
+    plugins: [...createVitePlugins(env, command === 'build'), {
+      name: 'approvaplat-web-proxy-boundary',
+      configureServer(server) {
+        server.middlewares.use((req, res, next) => {
+          if (allowWebRequest(req)) return next()
+          res.statusCode = 403
+          res.end()
+        })
+      }
+    }],
     resolve: {
       // https://cn.vitejs.dev/config/#resolve-alias
       alias: {
@@ -54,14 +77,12 @@ export default defineConfig((configEnv) => {
       proxy: {
         // https://cn.vitejs.dev/config/#server-proxy
         '/dev-api': {
-          target: baseUrl,
-          changeOrigin: true,
+          ...backendProxy,
           rewrite: (p) => p.replace(/^\/dev-api/, '')
         },
          // springdoc proxy
          '^/v3/api-docs/(.*)': {
-          target: baseUrl,
-          changeOrigin: true,
+          ...backendProxy,
         }
       }
     },

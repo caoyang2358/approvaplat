@@ -1,4 +1,7 @@
 import http from 'node:http';
+import https from 'node:https';
+import { readFileSync } from 'node:fs';
+import { allowWebRequest } from '../ruoyi-ui/proxy/assistant-boundary.mjs';
 import { createReadStream } from 'node:fs';
 import { realpath, stat } from 'node:fs/promises';
 import path from 'node:path';
@@ -8,6 +11,11 @@ const projectRoot = fileURLToPath(new URL('../', import.meta.url));
 const staticRoot = path.join(projectRoot, 'ruoyi-ui', 'dist');
 const webPort = readPort('WEB_PORT', 1024);
 const backendPort = readPort('BACKEND_PORT', 18080);
+const backendTls = process.env.BACKEND_TLS === 'true';
+if (backendTls && !process.env.BACKEND_CA_FILE) throw new Error('BACKEND_CA_FILE is required for HTTPS backend');
+const backendAgentOptions = backendTls
+  ? { ca: readFileSync(process.env.BACKEND_CA_FILE), rejectUnauthorized: true }
+  : {};
 const proxyPrefixes = ['/prod-api', '/dev-api'];
 const timeout = 60_000;
 const mimeTypes = {
@@ -78,11 +86,12 @@ function proxyHeaders(headers) {
 function proxy(req, res, prefix) {
   // Slice the original request target so query strings and escaped bytes survive.
   const target = req.url.slice(prefix.length);
-  const upstream = http.request({
+  const upstream = (backendTls ? https : http).request({
     hostname: '127.0.0.1',
     port: backendPort,
     path: !target || target.startsWith('?') ? `/${target}` : target,
     method: req.method,
+    ...backendAgentOptions,
     headers: {
       ...proxyHeaders(req.headers),
       host: `127.0.0.1:${backendPort}`,
@@ -188,6 +197,7 @@ const server = http.createServer(async (req, res) => {
       reply(res, 400, 'Invalid request target');
       return;
     }
+    if (!allowWebRequest(req)) { reply(res, 403, 'Forbidden'); return; }
     const rawPath = req.url.split('?', 1)[0];
     const prefix = proxyPrefixes.find((value) => rawPath === value
       || rawPath.startsWith(`${value}/`));

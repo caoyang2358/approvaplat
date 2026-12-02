@@ -396,7 +396,8 @@ public class WorkflowProcessDefinitionQueryService
         if (baseTotal > MAX_STARTABLE_SCAN)
         {
             // Flowable 原生 startableByUserOrGroups 会漏掉公开定义，禁止截断扫描后返回虚假 total。
-            throw new ServiceException("可发起流程范围过大，请增加筛选条件", HttpStatus.BAD_REQUEST);
+            throw new ServiceException("可发起流程范围过大，请增加筛选条件", HttpStatus.BAD_REQUEST)
+                        .setSubCode("QUERY_TOO_BROAD");
         }
 
         List<ProcessDefinition> definitions = loadStartableDefinitions(query, baseTotal);
@@ -444,7 +445,7 @@ public class WorkflowProcessDefinitionQueryService
             List<ProcessDefinition> batch = query.listPage(baseOffset, batchLimit);
             if (batch.isEmpty())
             {
-                break;
+                throw dataError("流程定义分页结果不完整").setSubCode("RESULT_INCOMPLETE");
             }
             definitions.addAll(batch);
             baseOffset += batch.size();
