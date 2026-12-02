@@ -1,0 +1,116 @@
+{
+  "browser": "158.0.4370.45",
+  "employees": [
+    {
+      "employee": "A",
+      "roles": [
+        "workflow_approver",
+        "workflow_starter"
+      ],
+      "uiPages": 1,
+      "smallPages": 3,
+      "deployments": [
+        {
+          "key": "a",
+          "definitionId": "a:3:780080cc-e71e-11f1-b169-88aedd95688e",
+          "deploymentId": "77eaaed9-e71e-11f1-b169-88aedd95688e",
+          "version": 3,
+          "selectionFields": 0
+        },
+        {
+          "key": "b",
+          "definitionId": "b:1:8a07862c-e71e-11f1-b169-88aedd95688e",
+          "deploymentId": "89fbc659-e71e-11f1-b169-88aedd95688e",
+          "version": 1,
+          "selectionFields": 0
+        },
+        {
+          "key": "t0_261202_equipment",
+          "definitionId": "t0_261202_equipment:1:1996b86f-ee48-11f1-811f-88aedd95688e",
+          "deploymentId": "19868bcc-ee48-11f1-811f-88aedd95688e",
+          "version": 1,
+          "selectionFields": 0
+        },
+        {
+          "key": "t0_261202_expense",
+          "definitionId": "t0_261202_expense:1:19634c4f-ee48-11f1-811f-88aedd95688e",
+          "deploymentId": "1957b38c-ee48-11f1-811f-88aedd95688e",
+          "version": 1,
+          "selectionFields": 0
+        },
+        {
+          "key": "t0_261202_select",
+          "definitionId": "t0_261202_select:1:19c51b7f-ee48-11f1-811f-88aedd95688e",
+          "deploymentId": "19b7fc1c-ee48-11f1-811f-88aedd95688e",
+          "version": 1,
+          "selectionFields": 1
+        },
+        {
+          "key": "t0_261202_travel",
+          "definitionId": "t0_261202_travel:1:192a13cf-ee48-11f1-811f-88aedd95688e",
+          "deploymentId": "1904d88c-ee48-11f1-811f-88aedd95688e",
+          "version": 1,
+          "selectionFields": 0
+        }
+      ],
+      "counts": {
+        "list": 4,
+        "form": 6,
+        "workflowGet": 25,
+        "workflowWrite": 0
+      }
+    },
+    {
+      "employee": "B",
+      "roles": [
+        "workflow_starter"
+      ],
+      "uiPages": 1,
+      "smallPages": 3,
+      "deployments": [
+        {
+          "key": "a",
+          "definitionId": "a:3:780080cc-e71e-11f1-b169-88aedd95688e",
+          "deploymentId": "77eaaed9-e71e-11f1-b169-88aedd95688e",
+          "version": 3,
+          "selectionFields": 0
+        },
+        {
+          "key": "b",
+          "definitionId": "b:1:8a07862c-e71e-11f1-b169-88aedd95688e",
+          "deploymentId": "89fbc659-e71e-11f1-b169-88aedd95688e",
+          "version": 1,
+          "selectionFields": 0
+        },
+        {
+          "key": "t0_261202_equipment",
+          "definitionId": "t0_261202_equipment:1:1996b86f-ee48-11f1-811f-88aedd95688e",
+          "deploymentId": "19868bcc-ee48-11f1-811f-88aedd95688e",
+          "version": 1,
+          "selectionFields": 0
+        },
+        {
+          "key": "t0_261202_select",
+          "definitionId": "t0_261202_select:1:19c51b7f-ee48-11f1-811f-88aedd95688e",
+          "deploymentId": "19b7fc1c-ee48-11f1-811f-88aedd95688e",
+          "version": 1,
+          "selectionFields": 1
+        },
+        {
+          "key": "t0_261202_travel",
+          "definitionId": "t0_261202_travel:1:192a13cf-ee48-11f1-811f-88aedd95688e",
+          "deploymentId": "1904d88c-ee48-11f1-811f-88aedd95688e",
+          "version": 1,
+          "selectionFields": 0
+        }
+      ],
+      "denial": 403,
+      "counts": {
+        "list": 4,
+        "form": 6,
+        "workflowGet": 23,
+        "workflowWrite": 0
+      }
+    }
+  ]
+}
