@@ -1,0 +1,142 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Application State v2 · TDEC-013 已签收",
+  "$comment": "TDEC-013 签收逻辑结构。自然语言流程确认保留原始对话证据。uiEvent 仅来自已验证的真实界面事件，id 可引用原事件。来源、跨消息引用、回执唯一性与写前耐久由程序验证。",
+  "type": "object",
+  "required": ["schemaVersion", "messages"],
+  "additionalProperties": false,
+  "properties": {
+    "schemaVersion": {"const":2},
+    "messages": {
+      "type": "array",
+      "items": {
+        "oneOf": [
+          {"$ref":"#/definitions/user"},
+          {"$ref":"#/definitions/assistant"},
+          {"$ref":"#/definitions/tool"}
+        ]
+      }
+    }
+  },
+  "definitions": {
+    "id": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "\\S"
+    },
+    "user": {
+      "type": "object",
+      "required": ["id", "role"],
+      "additionalProperties": false,
+      "properties": {
+        "id": {"$ref":"#/definitions/id"},
+        "role": {"const":"user"},
+        "content": {
+          "type": "string",
+          "minLength": 1
+        },
+        "replyTo": {"$ref":"#/definitions/id"},
+        "fileRefs": {
+          "type": "array",
+          "minItems": 1,
+          "items": {"$ref":"#/definitions/id"},
+          "uniqueItems": true
+        },
+        "uiEvent": {"$ref":"#/definitions/uiEvent"}
+      },
+      "anyOf": [
+        {
+          "required": ["content"]
+        },
+        {
+          "required": ["fileRefs"]
+        },
+        {
+          "required": ["uiEvent"]
+        }
+      ]
+    },
+    "uiEvent": {
+      "description": "仅用于真实工作台流程选择事件。外层 id 即原事件引用；无法耐久取回时，随事件保存当时的精确选项。",
+      "type": "object",
+      "required": ["type"],
+      "additionalProperties": false,
+      "properties": {
+        "type": {"const":"process_selected"},
+        "definitionId": {"$ref":"#/definitions/id"},
+        "deploymentId": {"$ref":"#/definitions/id"}
+      },
+      "dependencies": {"definitionId":["deploymentId"],"deploymentId":["definitionId"]}
+    },
+    "assistant": {
+      "type": "object",
+      "required": ["id", "role"],
+      "additionalProperties": false,
+      "properties": {
+        "id": {"$ref":"#/definitions/id"},
+        "role": {"const":"assistant"},
+        "content": {
+          "type": "string",
+          "minLength": 1
+        },
+        "toolCalls": {
+          "type": "array",
+          "minItems": 1,
+          "items": {"$ref":"#/definitions/call"}
+        }
+      },
+      "anyOf": [
+        {
+          "required": ["content"]
+        },
+        {
+          "required": ["toolCalls"]
+        }
+      ]
+    },
+    "call": {
+      "type": "object",
+      "required": ["id", "name", "args"],
+      "additionalProperties": false,
+      "properties": {
+        "id": {"$ref":"#/definitions/id"},
+        "name": {"$ref":"#/definitions/id"},
+        "args": {
+          "type": "object"
+        },
+        "writeBinding": {"$ref":"#/definitions/writeBinding"}
+      }
+    },
+    "writeBinding": {
+      "type": "object",
+      "required": ["inputEventId", "request"],
+      "additionalProperties": false,
+      "properties": {
+        "inputEventId": {"$ref":"#/definitions/id"},
+        "request": {
+          "type": "object",
+          "required": ["requestKey"],
+          "properties": {
+            "requestKey": {"$ref":"#/definitions/id"}
+          },
+          "additionalProperties": true,
+          "description": "最终实际发送的工具业务参数，包含本工具适用的真实目标、部署、原期望版本及载荷。按工具 Schema 验证其余属性。传输凭据不在此对象内。"
+        }
+      }
+    },
+    "tool": {
+      "type": "object",
+      "required": ["id", "role", "toolCallId", "result"],
+      "additionalProperties": false,
+      "properties": {
+        "id": {"$ref":"#/definitions/id"},
+        "role": {"const":"tool"},
+        "toolCallId": {"$ref":"#/definitions/id"},
+        "result": {
+          "type": "object",
+          "description": "按该工具契约校验过的结构化结果。写入以能确认该次原操作结论的回执入列。"
+        }
+      }
+    }
+  }
+}

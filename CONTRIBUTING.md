@@ -10,6 +10,14 @@ Windows 示例使用 PowerShell 7。Windows 与 WSL 分别安装依赖，避免�
 
 当前职责边界见[架构说明](docs/architecture.md)，历史验证及适用范围见[验收记录](docs/verification-history.md)。已有 v1 部署资源按[迁移指南](docs/workflow-artifact-v2-migration.md)升级；空库 SQL 清单不能替代旧数据迁移。
 
+## 员工审批助手的编码入口
+
+开始助手任务前，从[实施前基线清单](docs/specs/travel-expense-assistant/preimplementation-baseline-review.md)进入。按[产品决定与 AC](docs/specs/travel-expense-assistant/spec.md)、[最新有效技术决定](docs/specs/travel-expense-assistant/design.md)及对应专项和机器契约实现。历史 Case Schema、早期架构图和实验夹具仅供溯源。
+
+按[分阶段任务](docs/specs/travel-expense-assistant/verification-plan.md#implementation-stages)领取当前阶段，依据[代码归属](docs/specs/travel-expense-assistant/detailed-design.md#implementation-ownership)改动。阶段证据随改动记录环境与版本、运行命令、脱敏样本、期望／实测、外发或业务效果计数、跳过项及适用范围，引用相应 AC 或 TDEC。既有验证命令与测试库使用约束见下文。
+
+遇实现障碍先用现有代码或最小隔离实验定位。能在签收边界内修复的适配问题归本阶段处理；若证据表明必须改变产品行为、授权、事务或恢复保证，记录冲突编号、复现证据与影响，提交负责人裁决，继续不受影响的任务。
+
 ## 报告问题
 
 请提供使用版本、运行环境、最小复现步骤、预期行为和实际结果。日志与截图应去除账号凭据、令牌及业务隐私数据。功能建议请说明使用场景、目标用户及预期行为。

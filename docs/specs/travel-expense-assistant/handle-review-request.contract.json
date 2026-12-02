@@ -1,0 +1,59 @@
+{
+  "decision": "TDEC-031",
+  "name": "handle_review_request",
+  "source": "harness_local",
+  "protocol": "native_tool_calling",
+  "description": "员工要查询指定申请的原提交结果、明确撤回指定已展示卡片的排除决定，或明确要在未决提交后继续改字段、附件或重审时，提出相应用途和目标。意图或目标含糊先澄清。不提供正式提交授权。",
+  "modelInputSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "purpose",
+      "draftId"
+    ],
+    "properties": {
+      "purpose": {
+        "type": "string",
+        "enum": [
+          "check_submission",
+          "withdraw_exclusion",
+          "resume_fields",
+          "resume_files",
+          "resume_review"
+        ]
+      },
+      "draftId": {
+        "type": "string",
+        "format": "uuid"
+      },
+      "reviewId": {
+        "type": "string",
+        "minLength": 1,
+        "pattern": "\\S"
+      }
+    },
+    "if": {
+      "properties": {
+        "purpose": {
+          "const": "withdraw_exclusion"
+        }
+      }
+    },
+    "then": {
+      "required": [
+        "reviewId"
+      ]
+    }
+  },
+  "purposes": {
+    "check_submission": "仅按原操作只读核对。",
+    "withdraw_exclusion": "核对真实员工输入与已展示的指定 Review，申请独立失效。",
+    "resume_fields": "明确继续普通字段修改时，按原操作核对，符合条件才请求关闭。",
+    "resume_files": "明确继续附件修改时，按原操作核对，符合条件才请求关闭。",
+    "resume_review": "明确重新审阅时，按原操作核对，符合条件才请求关闭。"
+  },
+  "visibility": "按本地处理程序、各用途所需的 Java 入口及当前员工工具级权限收窄 purpose；无可用用途时省略整个工具。",
+  "targetBinding": "撤回必带 reviewId。核对或续办没有 reviewId 时，须能根据本次获权证据和 Java 记录唯一定位员工所指的原操作。员工身份、原输入、展示、原操作及写键由程序核验或绑定。",
+  "resultSemantics": "每个原生调用恰有一个关联的 Tool Result，表达本次用途、可披露的目标、来源和已核实的事实。区分 Java 确定回执、Harness 已拦截未执行、可能已送达而结果未定。撤回或关闭成功仅取原目标的 Java 确定回执。",
+  "execution": "提交结果核对只读。撤回和续办中的关闭须在外发前绑定本次输入、原目标及稳定键，重复投递沿用原绑定；不得自动重提正式提交或核对。具体耐久、回执去重和恢复统一在 Tool Executor 设计。"
+}

@@ -1,0 +1,80 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "四种逻辑记录的历史候选字段对照（未批准字段或物理存储）",
+  "$comment": "TDEC-006 已撤销两类独立记录。本文件仅供追溯其余四类的旧字段，包括 required 与枚举；TDEC-012 已撤销 CaseBinding 及其关联。本文件仅供历史追溯，当前已签收的 State v2 见 application-state.schema.json 和 state-schema-review.md。不要用此文件验证完整 Application State。",
+  "oneOf": [{"$ref":"#/definitions/Session"},{"$ref":"#/definitions/CaseBinding"},{"$ref":"#/definitions/Review"},{"$ref":"#/definitions/Operation"}],
+  "definitions": {
+    "Session": {
+      "type": "object",
+      "properties": {
+        "schemaVersion": {"const":1},
+        "subjectRef": {"type":"string","minLength":1},
+        "kind": {"const":"session"},
+        "sessionId": {"type":"string","minLength":1},
+        "focusCaseId": {"anyOf":[{"type":"string","minLength":1},{"type":"null"}]},
+        "cursor": {"type":"integer","minimum":0}
+      },
+      "required": ["schemaVersion","subjectRef","kind","sessionId","focusCaseId","cursor"],
+      "additionalProperties": false
+    },
+    "CaseBinding": {
+      "type": "object",
+      "properties": {
+        "schemaVersion": {"const":1},
+        "subjectRef": {"type":"string","minLength":1},
+        "kind": {"const":"caseBinding"},
+        "caseId": {"type":"string","minLength":1},
+        "sessionId": {"type":"string","minLength":1},
+        "draftId": {"anyOf":[{"type":"string","minLength":1},{"type":"null"}]},
+        "confirmedDefinition": {"anyOf":[{"type":"object","properties":{"definitionId":{"type":"string","minLength":1},"deploymentId":{"type":"string","minLength":1}},"required":["definitionId","deploymentId"],"additionalProperties":false},{"type":"null"}]},
+        "pendingQuestion": {"anyOf":[{"type":"object","properties":{"eventId":{"type":"string","minLength":1},"targetCaseId":{"type":"string","minLength":1},"purpose":{"type":"string","enum":["intent","target","field","attachment","approval"]},"fieldRef":{"anyOf":[{"type":"string","minLength":1},{"type":"null"}]}},"required":["eventId","targetCaseId","purpose","fieldRef"],"additionalProperties":false},{"type":"null"}]},
+        "engagement": {"type":"string","enum":["active","paused","ended"]}
+      },
+      "required": ["schemaVersion","subjectRef","kind","caseId","sessionId","draftId","confirmedDefinition","pendingQuestion","engagement"],
+      "additionalProperties": false
+    },
+    "Review": {
+      "type": "object",
+      "properties": {
+        "schemaVersion": {"const":1},
+        "subjectRef": {"type":"string","minLength":1},
+        "kind": {"const":"review"},
+        "reviewId": {"type":"string","minLength":1},
+        "caseId": {"type":"string","minLength":1},
+        "draftId": {"type":"string","minLength":1},
+        "deploymentId": {"type":"string","minLength":1},
+        "revision": {"type":"integer","minimum":1},
+        "payloadDigest": {"type":"string","minLength":1},
+        "snapshotRef": {"type":"string","minLength":1},
+        "issuedAt": {"type":"string","minLength":1},
+        "expiresAt": {"type":"string","minLength":1},
+        "status": {"type":"string","enum":["issued","authorized","stale","expired","consumed"]},
+        "presentationEventId": {"anyOf":[{"type":"string","minLength":1},{"type":"null"}]},
+        "authorizationEventId": {"anyOf":[{"type":"string","minLength":1},{"type":"null"}]}
+      },
+      "required": ["schemaVersion","subjectRef","kind","reviewId","caseId","draftId","deploymentId","revision","payloadDigest","snapshotRef","issuedAt","expiresAt","status","presentationEventId","authorizationEventId"],
+      "allOf": [{"if":{"properties":{"status":{"enum":["authorized","consumed"]}}},"then":{"properties":{"presentationEventId":{"type":"string"},"authorizationEventId":{"type":"string"}}}}],
+      "additionalProperties": false
+    },
+    "Operation": {
+      "type": "object",
+      "properties": {
+        "schemaVersion": {"const":1},
+        "subjectRef": {"type":"string","minLength":1},
+        "kind": {"const":"operation"},
+        "operationId": {"type":"string","minLength":1},
+        "caseId": {"type":"string","minLength":1},
+        "draftId": {"type":"string","minLength":1},
+        "reviewId": {"type":"string","minLength":1},
+        "idempotencyKey": {"type":"string","minLength":1},
+        "payloadDigest": {"type":"string","minLength":1},
+        "status": {"type":"string","enum":["reserved","succeeded","rejected","superseded","closed_not_started"]},
+        "instanceId": {"anyOf":[{"type":"string","minLength":1},{"type":"null"}]},
+        "errorCode": {"anyOf":[{"type":"string","minLength":1},{"type":"null"}]}
+      },
+      "required": ["schemaVersion","subjectRef","kind","operationId","caseId","draftId","reviewId","idempotencyKey","payloadDigest","status","instanceId","errorCode"],
+      "allOf": [{"if":{"properties":{"status":{"enum":["succeeded","superseded"]}}},"then":{"properties":{"instanceId":{"type":"string"}}},"else":{"properties":{"instanceId":{"type":"null"}}}}],
+      "additionalProperties": false
+    }
+  }
+}

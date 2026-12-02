@@ -1,0 +1,1320 @@
+{
+  "contractVersion": 1,
+  "note": "拟新增 MCP 工具目录。access 是 harness 策略元数据。流程工具已按 DEC-014 更新。TDEC-010 确认草稿工具职责和摘要查询策略。TDEC-011 确认的 create_draft 参数已按 TDEC-012/013 对齐。已按 TDEC-023 整体签收 list_my_drafts。TDEC-024 已整体签收 read_my_draft；TDEC-025 已整体签收 patch_draft；TDEC-026 已整体签收 read_file_content，TDEC-027 已整体签收 assign_files，DEC-016 确认明确排除待归栏材料的产品规则，TDEC-028 已整体签收 prepare_review，仅已展示卡片的本人按钮点击可授权。TDEC-029 已整体签收 submit_reviewed、get_submission_result，Tool Contract 章节结项。modelInputSchema 是 Harness 的模型参数投影，inputSchema 为 Java MCP 工具参数。",
+  "tools": [
+    {
+      "name": "list_startable_processes",
+      "description": "查找当前员工有权发起、无需发起人手动选人的最新激活流程。传 {} 查询全部，也可按名称、标识或业务分类组合筛选。成功返回该范围内的完整摘要。若已核实匹配的可发起定义全部要求发起人选人，返回范围原因。无法取全或判定范围时返回查询错误。员工确认最终选择。",
+      "access": "agent",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "processName": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255,
+            "pattern": "\\S",
+            "description": "流程名称模糊匹配，提供有依据的名称片段即可。"
+          },
+          "processKey": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255,
+            "pattern": "\\S",
+            "description": "流程业务标识模糊匹配，已知标识或片段时提供。"
+          },
+          "category": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255,
+            "pattern": "\\S",
+            "description": "正式部署的业务分类编码，按编码精确匹配。"
+          }
+        }
+      },
+      "outputSchema": {
+        "type": "object",
+        "oneOf": [
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "items",
+              "total"
+            ],
+            "properties": {
+              "items": {
+                "type": "array",
+                "description": "当前筛选下本员工全部 V1 可办理候选。顺序沿用平台查询。",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "definitionId",
+                    "deploymentId",
+                    "processKey",
+                    "processName",
+                    "category",
+                    "version"
+                  ],
+                  "properties": {
+                    "definitionId": {
+                      "type": "string",
+                      "minLength": 1,
+                      "description": "Flowable 的流程定义 ID，定位这个版本的定义。"
+                    },
+                    "deploymentId": {
+                      "type": "string",
+                      "minLength": 1,
+                      "description": "该定义所属部署 ID，与定义 ID 配对定位正式部署快照。"
+                    },
+                    "processKey": {
+                      "type": "string",
+                      "minLength": 1,
+                      "description": "流程业务标识，便于区分与筛选候选。"
+                    },
+                    "processName": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "minLength": 1,
+                      "description": "定义名称，无可用名称时为 null。"
+                    },
+                    "category": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "minLength": 1,
+                      "description": "正式部署的业务分类编码，无有效编码时为 null。"
+                    },
+                    "version": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "description": "平台定义版本号，供识别该候选。"
+                    }
+                  }
+                }
+              },
+              "total": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "等于完整 items 的长度，只计本次条件下的V1 可办理定义。"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "error"
+            ],
+            "properties": {
+              "error": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "code",
+                  "message"
+                ],
+                "properties": {
+                  "code": {
+                    "type": "string",
+                    "enum": [
+                      "INVALID_FILTER",
+                      "PERMISSION_DENIED",
+                      "STARTER_SELECTION_REQUIRED",
+                      "QUERY_TOO_BROAD",
+                      "RESULT_INCOMPLETE",
+                      "QUERY_UNAVAILABLE"
+                    ]
+                  },
+                  "message": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "可安全展示的具体原因；条件可修正时给出下一步。"
+                  }
+                }
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "describe_start_form",
+      "description": "按定义 ID 和部署 ID 读取已明确指向的流程的开始表单。返回当前员工可读的字段、可写标记、正式必填要求和填写提示。流程要求发起人选人时返回范围原因。成功读取只表示取得该版本的填写规则。",
+      "access": "agent",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["definitionId","deploymentId"],
+        "properties": {
+          "definitionId": {"type":"string","minLength":1,"pattern":"\\S","maxLength":255,"description":"流程候选或已核实的本人草稿所绑定的定义 ID。"},
+          "deploymentId": {"type":"string","minLength":1,"pattern":"\\S","maxLength":255,"description":"与这个定义配对的部署 ID。"}
+        }
+      },
+      "outputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "type": "object",
+        "oneOf": [
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["definitionId","deploymentId","fields"],
+            "properties": {
+              "definitionId": {"type":"string","minLength":1,"pattern":"\\S"},
+              "deploymentId": {"type":"string","minLength":1,"pattern":"\\S"},
+              "fields": {
+                "type": "array",
+                "items": {"$ref":"#/definitions/field"}
+              }
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["error"],
+            "properties": {
+              "error": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["code","message"],
+                "properties": {
+                  "code": {
+                    "type": "string",
+                    "enum": ["INVALID_ARGUMENT","PERMISSION_DENIED","PROCESS_DEFINITION_RELATION_CONFLICT","PROCESS_DEFINITION_VERSION_EXPIRED","PROCESS_DEFINITION_UNAVAILABLE","STARTER_SELECTION_REQUIRED","FORM_SNAPSHOT_INVALID","FORM_UNSUPPORTED","QUERY_UNAVAILABLE"]
+                  },
+                  "message": {"type":"string","minLength":1}
+                }
+              }
+            }
+          }
+        ],
+        "definitions": {
+          "option": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["label","value"],
+            "properties": {
+              "label": {"type":"string"},
+              "value": {
+                "type": ["string","number","boolean"]
+              },
+              "children": {
+                "type": "array",
+                "items": {"$ref":"#/definitions/option"}
+              }
+            }
+          },
+          "constraints": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "minLength": {"type":"integer","minimum":0},
+              "maxLength": {"type":"integer","minimum":0},
+              "minItems": {"type":"integer","minimum":0},
+              "maxItems": {"type":"integer","minimum":0},
+              "minimum": {"type":"number"},
+              "maximum": {"type":"number"},
+              "numericType": {
+                "type": "string",
+                "enum": ["INTEGER","LONG","DECIMAL"]
+              },
+              "enumValues": {
+                "type": "array",
+                "items": {"type":"string","minLength":1},
+                "uniqueItems": true
+              }
+            }
+          },
+          "hints": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "options": {
+                "type": "array",
+                "items": {"$ref":"#/definitions/option"}
+              },
+              "pickerType": {"type":"string","minLength":1,"description":"日期、时间或日期时间的选择粒度，取实际选择模式。区间值由 valueType 标明。"},
+              "valueFormat": {"type":"string","minLength":1,"description":"快照中已核实的传值格式，例如日期或颜色编码。"},
+              "textFormat": {"type":"string","enum":["richText","color"],"description":"同为 TEXT 时影响员工提供内容的特殊文本语义。普通文本省略。"},
+              "step": {"type":"number","exclusiveMinimum":0,"description":"页面输入步长，包括启用半星时的半分。"},
+              "precision": {"type":"integer","minimum":0,"description":"页面配置的数值小数位数。"},
+              "displayOnly": {"const":true,"description":"原发起页仅展示该字段，例如展示已有行的表格。此时 writable 必为 false。省略本提示也须以 writable 判定能否写入。"},
+              "defaultValue": {"description":"部署快照中可安全展示的初始值，保持原值类型，只在没有实际字段值时参考。"},
+              "columns": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": ["label"],
+                  "properties": {
+                    "key": {"type":"string","minLength":1},
+                    "label": {"type":"string"}
+                  }
+                }
+              },
+              "uploadAccept": {"type":"string","minLength":1},
+              "uploadMaxSizeMB": {"type":"number","exclusiveMinimum":0},
+              "uploadLimit": {"type":"integer","minimum":1}
+            }
+          },
+          "field": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["key","label","valueType","writable","required","constraints"],
+            "properties": {
+              "key": {"type":"string","minLength":1,"pattern":"\\S"},
+              "label": {"type":"string"},
+              "valueType": {
+                "type": "string",
+                "enum": ["TEXT","NUMBER","BOOLEAN","SCALAR","SCALAR_LIST","CASCADER","NUMBER_RANGE","TEMPORAL_RANGE","UPLOAD_LIST","OBJECT_LIST"]
+              },
+              "writable": {"type":"boolean","description":"当前员工可通过助手填写或修改此字段。须同时具备有效写权限且原发起页支持员工编辑。"},
+              "required": {"type":"boolean","description":"正式发起前员工必须填写此项。员工不可写的字段为 false，平台仍校验正式数据完整性。"},
+              "constraints": {"$ref":"#/definitions/constraints"},
+              "hints": {"$ref":"#/definitions/hints"}
+            },
+            "allOf": [
+              {
+                "if": {"required":["hints"],"properties":{"hints":{"required":["displayOnly"]}}},
+                "then": {"properties":{"writable":{"const":false}}}
+              },
+              {
+                "if": {"properties":{"valueType":{"const":"OBJECT_LIST"}}},
+                "then": {"required":["hints"],"properties":{"hints":{"required":["displayOnly"]}}}
+              }
+            ],
+            "if": {
+              "properties": {
+                "writable": {"const":false}
+              }
+            },
+            "then": {
+              "properties": {
+                "required": {"const":false}
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "list_my_drafts",
+      "description": "需要查找或区分本人草稿时使用。返回当前员工有权查看、符合 V1 范围及筛选条件的全部活动草稿摘要，包含只读项。processName 匹配建稿时的流程名称，例如“报销”；目的地、金额、事由等属于申请内容。updatedAfter、updatedBefore 筛草稿最后更新时间；出差、乘车或费用发生日期属于业务日期。只传员工意图支持的条件，可传 {} 查全部。历史已明确 draftId 时可直接使用相应工具。空集合表示本次条件下没有匹配项；无法取全会返回错误。",
+      "access": "agent",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "processName": {"type":"string","minLength":1,"maxLength":255,"pattern":"\\S","description":"建稿时的流程名称，按字面包含匹配。"},
+          "updatedAfter": {"type":"string","format":"date-time","pattern":"^[0-9]{4}-[0-9]{2}-[0-9]{2}T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:\\.[0-9]{1,3})?(?:Z|[+-](?:(?:0[0-9]|1[0-7]):[0-5][0-9]|18:00))$","description":"最后更新时间下界，包含该时刻。带 Z 或显式偏移，秒后可有 1～3 位小数。"},
+          "updatedBefore": {"type":"string","format":"date-time","pattern":"^[0-9]{4}-[0-9]{2}-[0-9]{2}T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:\\.[0-9]{1,3})?(?:Z|[+-](?:(?:0[0-9]|1[0-7]):[0-5][0-9]|18:00))$","description":"最后更新时间上界，包含该时刻。按同一时间线比较，上界须大于或等于下界。"}
+        },
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "oneOf": [
+          {
+            "type": "object",
+            "properties": {
+              "items": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "draftId": {"type":"string","format":"uuid","description":"本人草稿 UUID，用于按 ID 读取。"},
+                    "processName": {"type":"string","description":"建稿时保存的流程名称快照。"},
+                    "revision": {"type":"integer","minimum":1,"description":"查询当时的草稿版本。"},
+                    "editable": {"type":"boolean","description":"仅表示查询时是否可编辑。false 不表明具体原因；true 后续写入仍须由 Java 校验当前权限、版本及业务状态。只读记录仍在候选集合中。"},
+                    "updatedAt": {"type":"string","format":"date-time","pattern":"^[0-9]{4}-[0-9]{2}-[0-9]{2}T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:\\.[0-9]{1,3})?(?:Z|[+-](?:(?:0[0-9]|1[0-7]):[0-5][0-9]|18:00))$","description":"原草稿最后更新时间，带时区。"}
+                  },
+                  "required": ["draftId","processName","revision","editable","updatedAt"],
+                  "additionalProperties": false
+                },
+                "minItems": 0
+              },
+              "total": {"type":"integer","minimum":0,"description":"完成权限、范围及条件过滤后的唯一草稿数，等于 items 长度。"}
+            },
+            "required": ["items","total"],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["error"],
+            "properties": {
+              "error": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["code","message"],
+                "properties": {
+                  "code": {
+                    "type": "string",
+                    "enum": ["INVALID_FILTER","PERMISSION_DENIED","RESULT_INCOMPLETE","QUERY_TOO_BROAD","QUERY_UNAVAILABLE"]
+                  },
+                  "message": {"type":"string","minLength":1,"pattern":"\\S"}
+                }
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "read_my_draft",
+      "description": "已定位本人草稿，要核实当前保存的内容时按 draftId 读取。需同时有草稿详情和附件查询权。按 fields 的真实标签和选项解释 values 与附件栏位。可读活动稿及本人已提交稿。revision、editable、submittable 仅表示本次观察，submittable 不能证明材料齐全或员工已授权。",
+      "access": "agent",
+      "inputSchema": {
+        "type": "object",
+        "properties": {"draftId":{"type":"string","format":"uuid","minLength":36,"maxLength":36}},
+        "required": ["draftId"],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "oneOf": [
+          {
+            "type": "object",
+            "properties": {
+              "draftId": {"type":"string","format":"uuid","minLength":36,"maxLength":36},
+              "definitionId": {"type":"string","minLength":1},
+              "deploymentId": {"type":"string","minLength":1},
+              "processName": {"type":"string"},
+              "revision": {"type":"integer","minimum":1},
+              "status": {"type":"string","enum":["ACTIVE","SUBMITTED"]},
+              "editable": {"type":"boolean"},
+              "submittable": {"type":"boolean"},
+              "statusReason": {"type":["string","null"]},
+              "fields": {
+                "type": "array",
+                "description": "仅解释本次响应中已投影值和已归栏附件的真实字段键。",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": ["key","label","valueType"],
+                  "properties": {
+                    "key": {"type":"string","minLength":1,"pattern":"\\S"},
+                    "label": {"type":"string"},
+                    "valueType": {
+                      "type": "string",
+                      "enum": [
+                        "TEXT",
+                        "NUMBER",
+                        "BOOLEAN",
+                        "SCALAR",
+                        "SCALAR_LIST",
+                        "CASCADER",
+                        "NUMBER_RANGE",
+                        "TEMPORAL_RANGE",
+                        "UPLOAD_LIST",
+                        "OBJECT_LIST"
+                      ]
+                    },
+                    "hints": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "options": {"type":"array","items":{"$ref":"#/definitions/option"}},
+                        "pickerType": {"type":"string","minLength":1,"description":"日期、时间或日期时间的选择粒度，取实际选择模式。区间值由 valueType 标明。"},
+                        "valueFormat": {"type":"string","minLength":1,"description":"快照中已核实的传值格式，例如日期或颜色编码。"},
+                        "textFormat": {"type":"string","enum":["richText","color"],"description":"同为 TEXT 时影响员工提供内容的特殊文本语义。普通文本省略。"},
+                        "columns": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "additionalProperties": false,
+                            "required": ["label"],
+                            "properties": {"key":{"type":"string","minLength":1},"label":{"type":"string"}}
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              },
+              "values": {"type":"object","additionalProperties":true},
+              "businessKey": {"type":["string","null"]},
+              "attachments": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "fileRef": {"type":"string","minLength":1},
+                    "field": {"type":["string","null"],"minLength":1},
+                    "name": {"type":"string","minLength":1}
+                  },
+                  "required": ["fileRef","field","name"],
+                  "additionalProperties": false
+                }
+              },
+              "instanceId": {"type":["string","null"],"minLength":1}
+            },
+            "required": [
+              "draftId",
+              "definitionId",
+              "deploymentId",
+              "processName",
+              "revision",
+              "status",
+              "editable",
+              "submittable",
+              "statusReason",
+              "fields",
+              "values",
+              "businessKey",
+              "attachments",
+              "instanceId"
+            ],
+            "additionalProperties": false,
+            "allOf": [
+              {
+                "if": {"properties":{"status":{"const":"SUBMITTED"}}},
+                "then": {
+                  "properties": {"editable":{"const":false},"submittable":{"const":false},"instanceId":{"type":"string","minLength":1}}
+                },
+                "else": {"properties":{"instanceId":{"type":"null"}}}
+              }
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "error": {
+                "type": "object",
+                "properties": {
+                  "code": {
+                    "type": "string",
+                    "enum": [
+                      "INVALID_ARGUMENT",
+                      "PERMISSION_DENIED",
+                      "DRAFT_NOT_FOUND",
+                      "STARTER_SELECTION_REQUIRED",
+                      "FORM_SNAPSHOT_INVALID",
+                      "FORM_UNSUPPORTED",
+                      "QUERY_UNAVAILABLE"
+                    ]
+                  },
+                  "message": {"type":"string","minLength":1,"pattern":"\\S"}
+                },
+                "required": ["code","message"],
+                "additionalProperties": false
+              }
+            },
+            "required": ["error"],
+            "additionalProperties": false
+          }
+        ],
+        "definitions": {
+          "option": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["label","value"],
+            "properties": {
+              "label": {"type":"string"},
+              "value": {"type":["string","number","boolean"]},
+              "children": {"type":"array","items":{"$ref":"#/definitions/option"}}
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "create_draft",
+      "description": "员工已确认流程并为这笔新申请提供了实际内容时，用已知的初始字段、业务主键或已收到的附件建立一份本人草稿。正式必填项可稍后补齐。只咨询、目标不明确或员工要续办已有草稿时不提议新建。成功表示草稿已保存。",
+      "access": "guarded",
+      "modelInputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["definitionId","deploymentId"],
+        "properties": {
+          "definitionId": {"type":"string","minLength":1,"pattern":"\\S","maxLength":255},
+          "deploymentId": {"type":"string","minLength":1,"pattern":"\\S","maxLength":255},
+          "fields": {
+            "type": "object",
+            "minProperties": 1,
+            "propertyNames": {"type":"string","minLength":1,"pattern":"\\S"},
+            "additionalProperties": {
+              "anyOf": [
+                {"type":"string","minLength":1,"pattern":"\\S"},
+                {"type":"number"},
+                {"type":"boolean"},
+                {"type":"array","minItems":1}
+              ]
+            }
+          },
+          "businessKey": {"type":"string","minLength":1,"pattern":"\\S","maxLength":255},
+          "files": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["fileRef"],
+              "properties": {
+                "fileRef": {"type":"string","minLength":1,"pattern":"\\S"},
+                "field": {"type":"string","minLength":1,"pattern":"\\S"}
+              }
+            }
+          }
+        },
+        "anyOf": [{"required":["fields"]},{"required":["businessKey"]},{"required":["files"]}]
+      },
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+
+          "definitionId": {"type":"string","minLength":1,"pattern":"\\S","maxLength":255},
+          "deploymentId": {"type":"string","minLength":1,"pattern":"\\S","maxLength":255},
+          "requestKey": {"type":"string","minLength":1,"pattern":"\\S"},
+          "fields": {
+            "type": "object",
+            "minProperties": 1,
+            "propertyNames": {"type":"string","minLength":1,"pattern":"\\S"},
+            "additionalProperties": {
+              "anyOf": [
+                {"type":"string","minLength":1,"pattern":"\\S"},
+                {"type":"number"},
+                {"type":"boolean"},
+                {"type":"array","minItems":1}
+              ]
+            }
+          },
+          "businessKey": {"type":"string","minLength":1,"pattern":"\\S","maxLength":255},
+          "files": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["fileRef"],
+              "properties": {
+                "fileRef": {"type":"string","minLength":1,"pattern":"\\S"},
+                "field": {"type":"string","minLength":1,"pattern":"\\S"}
+              }
+            }
+          }
+        },
+        "anyOf": [{"required":["fields"]},{"required":["businessKey"]},{"required":["files"]}],
+        "required": ["definitionId","deploymentId","requestKey"]
+      },
+      "outputSchema": {
+        "type": "object",
+        "oneOf": [
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["draftId","revision"],
+            "properties": {"draftId":{"type":"string","minLength":1,"pattern":"\\S"},"revision":{"type":"integer","minimum":1}}
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["error"],
+            "properties": {
+              "error": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["code","message"],
+                "properties": {
+                  "code": {
+                    "type": "string",
+                    "enum": ["INVALID_ARGUMENT","PERMISSION_DENIED","STARTER_SELECTION_REQUIRED","PROCESS_DEFINITION_RELATION_CONFLICT","PROCESS_DEFINITION_VERSION_EXPIRED","PROCESS_DEFINITION_UNAVAILABLE","FORM_SNAPSHOT_INVALID","FORM_UNSUPPORTED","FIELD_INVALID","FILE_INVALID","REQUEST_KEY_CONFLICT","DRAFT_CREATE_CONCURRENCY_CONFLICT","CREATE_UNAVAILABLE"]
+                  },
+                  "message": {"type":"string","minLength":1,"pattern":"\\S"},
+                  "field": {"type":"string","minLength":1,"pattern":"\\S"}
+                }
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "patch_draft",
+      "description": "员工要求修改已定位的本人活动草稿时，提议 draftId、这次变更所依据的 expectedRevision 及 changes。使用同一草稿的可信观察版本；依据不足时先读取并重新判断。用 fields 设置普通可写字段，用 clearFields 明确清空，用 businessKey 设置或清空业务主键。未提及的数据保留，附件变更另行办理。收到确定成功回执后才告知已保存。",
+      "access": "guarded",
+      "modelInputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["draftId","expectedRevision","changes"],
+        "properties": {
+          "draftId": {"type":"string","format":"uuid","minLength":36,"maxLength":36},
+          "expectedRevision": {"type":"integer","minimum":1,"description":"本次变更依据的可信观察中，与同一 draftId 配对的草稿版本。"},
+          "changes": {
+            "type": "object",
+            "additionalProperties": false,
+            "minProperties": 1,
+            "properties": {
+              "fields": {
+                "type": "object",
+                "minProperties": 1,
+                "maxProperties": 500,
+                "propertyNames": {"type":"string","pattern":"^[A-Za-z_][A-Za-z0-9_]{0,127}$","maxLength":128},
+                "additionalProperties": {"type":["string","number","boolean","array"]}
+              },
+              "clearFields": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 500,
+                "uniqueItems": true,
+                "items": {"type":"string","pattern":"^[A-Za-z_][A-Za-z0-9_]{0,127}$","maxLength":128}
+              },
+              "businessKey": {"type":["string","null"],"minLength":1,"maxLength":255,"pattern":"\\S"}
+            }
+          }
+        }
+      },
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["draftId","expectedRevision","requestKey","changes"],
+        "properties": {
+          "draftId": {"type":"string","format":"uuid","minLength":36,"maxLength":36},
+          "expectedRevision": {"type":"integer","minimum":1},
+          "requestKey": {"type":"string","minLength":1,"pattern":"\\S"},
+          "changes": {
+            "type": "object",
+            "additionalProperties": false,
+            "minProperties": 1,
+            "properties": {
+              "fields": {
+                "type": "object",
+                "minProperties": 1,
+                "maxProperties": 500,
+                "propertyNames": {"type":"string","pattern":"^[A-Za-z_][A-Za-z0-9_]{0,127}$","maxLength":128},
+                "additionalProperties": {"type":["string","number","boolean","array"]}
+              },
+              "clearFields": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 500,
+                "uniqueItems": true,
+                "items": {"type":"string","pattern":"^[A-Za-z_][A-Za-z0-9_]{0,127}$","maxLength":128}
+              },
+              "businessKey": {"type":["string","null"],"minLength":1,"maxLength":255,"pattern":"\\S"}
+            }
+          }
+        }
+      },
+      "outputSchema": {
+        "type": "object",
+        "oneOf": [
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["draftId","revision"],
+            "properties": {"draftId":{"type":"string","format":"uuid","minLength":36,"maxLength":36},"revision":{"type":"integer","minimum":1}}
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["error"],
+            "properties": {
+              "error": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["code","message"],
+                "properties": {
+                  "code": {
+                    "type": "string",
+                    "enum": [
+                      "INVALID_ARGUMENT",
+                      "PERMISSION_DENIED",
+                      "DRAFT_NOT_FOUND",
+                      "DRAFT_STATE_CONFLICT",
+                      "DRAFT_VERSION_CONFLICT",
+                      "STARTER_SELECTION_REQUIRED",
+                      "PROCESS_DEFINITION_VERSION_EXPIRED",
+                      "PROCESS_DEFINITION_RELATION_CONFLICT",
+                      "PROCESS_DEFINITION_UNAVAILABLE",
+                      "FORM_SNAPSHOT_INVALID",
+                      "FORM_UNSUPPORTED",
+                      "FIELD_INVALID",
+                      "REQUEST_KEY_CONFLICT",
+                      "PATCH_UNAVAILABLE"
+                    ]
+                  },
+                  "message": {"type":"string","minLength":1,"pattern":"\\S"},
+                  "field": {"type":"string","minLength":1,"pattern":"\\S"}
+                }
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "read_file_content",
+      "description": "需要从员工有权提供的审批材料中核实实际内容时，按 fileRef 批量读取。返回逐文件的原文或页图证据及来源位置，单个文件无法读取时说明原因。文件名不能证明材料内容。根据上下文按需选择，不归栏、不保存草稿。",
+      "access": "agent",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "fileRefs": {"type":"array","minItems":1,"maxItems":8,"uniqueItems":true,"items":{"type":"string","minLength":1,"pattern":"\\S"}}
+        },
+        "required": ["fileRefs"]
+      },
+      "outputSchema": {
+        "type": "object",
+        "oneOf": [
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "files": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 8,
+                "items": {
+                  "oneOf": [
+                    {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "fileRef": {"type":"string","minLength":1,"pattern":"\\S"},
+                        "parts": {
+                          "type": "array",
+                          "minItems": 1,
+                          "items": {
+                            "oneOf": [
+                              {
+                                "type": "object",
+                                "additionalProperties": false,
+                                "properties": {"location":{"type":"string","minLength":1,"pattern":"\\S"},"text":{"type":"string","minLength":1,"pattern":"\\S"}},
+                                "required": ["location","text"]
+                              },
+                              {
+                                "type": "object",
+                                "additionalProperties": false,
+                                "properties": {"location":{"type":"string","minLength":1,"pattern":"\\S"},"imageRef":{"type":"string","minLength":1,"pattern":"\\S"}},
+                                "required": ["location","imageRef"]
+                              }
+                            ]
+                          }
+                        }
+                      },
+                      "required": ["fileRef","parts"]
+                    },
+                    {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "fileRef": {"type":"string","minLength":1,"pattern":"\\S"},
+                        "error": {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": ["FILE_UNAVAILABLE","MODEL_USE_DENIED","UNSUPPORTED_FORMAT","UNREADABLE","CONTENT_TOO_LARGE","READ_UNAVAILABLE"]
+                            },
+                            "message": {"type":"string","minLength":1,"pattern":"\\S"}
+                          },
+                          "required": ["code","message"]
+                        }
+                      },
+                      "required": ["fileRef","error"]
+                    }
+                  ]
+                }
+              }
+            },
+            "required": ["files"]
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "error": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "code": {"type":"string","enum":["INVALID_ARGUMENT","PERMISSION_DENIED","READ_UNAVAILABLE","BATCH_TOO_LARGE"]},
+                  "message": {"type":"string","minLength":1,"pattern":"\\S"}
+                },
+                "required": ["code","message"]
+              }
+            },
+            "required": ["error"]
+          }
+        ]
+      }
+    },
+    {
+      "name": "assign_files",
+      "description": "为一份已定位的本人活动草稿归类已接收的文件，或纠正同稿附件的栏位。按 fileRef 指定每份文件；field 是真实附件栏键。本次要补进此稿且栏位待定的新文件也列入 items，省略 field。根据回执说明实际栏位或待归栏状态。只传本次涉及的文件。",
+      "access": "guarded",
+      "modelInputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["draftId","expectedRevision","items"],
+        "properties": {
+          "draftId": {"type":"string","format":"uuid","minLength":36,"maxLength":36},
+          "expectedRevision": {"type":"integer","minimum":1,"description":"本次变更依据的可信观察中，与同一 draftId 配对的草稿版本。"},
+          "items": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["fileRef"],
+              "properties": {
+                "fileRef": {"type":"string","minLength":1,"pattern":"\\S"},
+                "field": {"type":"string","minLength":1,"pattern":"\\S"}
+              }
+            }
+          }
+        }
+      },
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["draftId","expectedRevision","requestKey","items"],
+        "properties": {
+          "draftId": {"type":"string","format":"uuid","minLength":36,"maxLength":36},
+          "expectedRevision": {"type":"integer","minimum":1},
+          "requestKey": {"type":"string","minLength":1,"pattern":"\\S"},
+          "items": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["fileRef"],
+              "properties": {
+                "fileRef": {"type":"string","minLength":1,"pattern":"\\S"},
+                "field": {"type":"string","minLength":1,"pattern":"\\S"}
+              }
+            }
+          }
+        }
+      },
+      "outputSchema": {
+        "type": "object",
+        "oneOf": [
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["draftId","revision","files"],
+            "properties": {
+              "draftId": {"type":"string","format":"uuid","minLength":36,"maxLength":36},
+              "revision": {"type":"integer","minimum":1},
+              "files": {
+                "type": "array",
+                "minItems": 1,
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "fileRef": {"type":"string","minLength":1},
+                    "field": {"type":["string","null"],"minLength":1},
+                    "name": {"type":"string","minLength":1}
+                  },
+                  "required": ["fileRef","field","name"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["error"],
+            "properties": {
+              "error": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["code","message"],
+                "properties": {
+                  "code": {
+                    "type": "string",
+                    "enum": [
+                      "INVALID_ARGUMENT",
+                      "PERMISSION_DENIED",
+                      "DRAFT_NOT_FOUND",
+                      "DRAFT_STATE_CONFLICT",
+                      "DRAFT_VERSION_CONFLICT",
+                      "STARTER_SELECTION_REQUIRED",
+                      "PROCESS_DEFINITION_VERSION_EXPIRED",
+                      "PROCESS_DEFINITION_RELATION_CONFLICT",
+                      "PROCESS_DEFINITION_UNAVAILABLE",
+                      "FORM_SNAPSHOT_INVALID",
+                      "FORM_UNSUPPORTED",
+                      "FIELD_INVALID",
+                      "FILE_INVALID",
+                      "FILE_LIMIT_EXCEEDED",
+                      "REQUEST_KEY_CONFLICT",
+                      "ASSIGN_UNAVAILABLE"
+                    ]
+                  },
+                  "message": {"type":"string","minLength":1,"pattern":"\\S"}
+                }
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "prepare_review",
+      "description": "为已定位的本人活动草稿预检实际提交材料，准备供员工核对的审阅卡。只在员工明确要求时列出本次排除的待归栏文件及原话来源。返回待补事项、可展示的审阅记录或明确错误。创建审阅不会授权、提交或删除文件。",
+      "access": "guarded",
+      "modelInputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["draftId","expectedRevision"],
+        "properties": {
+          "draftId": {"type":"string","format":"uuid"},
+          "expectedRevision": {"type":"integer","minimum":1},
+          "exclusions": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["fileRef","messageId"],
+              "properties": {
+                "fileRef": {"type":"string","minLength":1,"pattern":"\\S"},
+                "messageId": {"type":"string","minLength":1,"pattern":"\\S"}
+              }
+            },
+            "uniqueItems": true
+          }
+        }
+      },
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["draftId","expectedRevision","requestKey"],
+        "properties": {
+          "draftId": {"type":"string","format":"uuid"},
+          "expectedRevision": {"type":"integer","minimum":1},
+          "exclusions": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["fileRef","messageId"],
+              "properties": {
+                "fileRef": {"type":"string","minLength":1,"pattern":"\\S"},
+                "messageId": {"type":"string","minLength":1,"pattern":"\\S"}
+              }
+            },
+            "uniqueItems": true
+          },
+          "requestKey": {"type":"string","minLength":1,"pattern":"\\S"}
+        }
+      },
+      "outputSchema": {
+        "type": "object",
+        "oneOf": [
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["ready","draftId","revision","issues"],
+            "properties": {
+              "ready": {"const":false},
+              "draftId": {"type":"string","format":"uuid"},
+              "revision": {"type":"integer","minimum":1},
+              "issues": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": ["code","reason"],
+                  "properties": {
+                    "code": {
+                      "type": "string",
+                      "enum": ["REQUIRED_FIELD","INVALID_VALUE","REQUIRED_ATTACHMENT","INVALID_ATTACHMENT","PENDING_FILE_DECISION"]
+                    },
+                    "reason": {"type":"string","minLength":1,"pattern":"\\S"},
+                    "field": {"type":"string","minLength":1,"pattern":"\\S"},
+                    "fileRef": {"type":"string","minLength":1,"pattern":"\\S"}
+                  }
+                },
+                "minItems": 1
+              }
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["ready","reviewId","draftId","revision","expiresAt","display"],
+            "properties": {
+              "ready": {"const":true},
+              "reviewId": {"type":"string","minLength":1,"pattern":"\\S"},
+              "draftId": {"type":"string","format":"uuid"},
+              "revision": {"type":"integer","minimum":1},
+              "expiresAt": {"type":"string","format":"date-time"},
+              "display": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["processName","businessKey","fields","includedFiles","excludedFiles","afterSubmitRetentionSeconds"],
+                "properties": {
+                  "processName": {"type":"string","minLength":1,"pattern":"\\S"},
+                  "businessKey": {"type":["string","null"]},
+                  "fields": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": ["key","label","displayValue"],
+                      "properties": {
+                        "key": {"type":"string","minLength":1,"pattern":"\\S"},
+                        "label": {"type":"string"},
+                        "displayValue": {}
+                      }
+                    }
+                  },
+                  "includedFiles": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": ["fileRef","name","field","fieldLabel"],
+                      "properties": {
+                        "fileRef": {"type":"string","minLength":1,"pattern":"\\S"},
+                        "name": {"type":"string","minLength":1,"pattern":"\\S"},
+                        "field": {"type":"string","minLength":1,"pattern":"\\S"},
+                        "fieldLabel": {"type":"string"}
+                      }
+                    }
+                  },
+                  "excludedFiles": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": ["fileRef","name"],
+                      "properties": {
+                        "fileRef": {"type":"string","minLength":1,"pattern":"\\S"},
+                        "name": {"type":"string","minLength":1,"pattern":"\\S"}
+                      }
+                    }
+                  },
+                  "afterSubmitRetentionSeconds": {"oneOf":[{"type":"integer","minimum":1},{"type":"null"}]}
+                },
+                "allOf": [
+                  {
+                    "if": {
+                      "properties": {
+                        "excludedFiles": {"minItems":1}
+                      }
+                    },
+                    "then": {
+                      "properties": {
+                        "afterSubmitRetentionSeconds": {"type":"integer","minimum":1}
+                      }
+                    },
+                    "else": {
+                      "properties": {
+                        "afterSubmitRetentionSeconds": {"type":"null"}
+                      }
+                    }
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["error"],
+            "properties": {
+              "error": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["code","message"],
+                "properties": {
+                  "code": {
+                    "type": "string",
+                    "enum": [
+                      "INVALID_ARGUMENT",
+                      "PERMISSION_DENIED",
+                      "DRAFT_NOT_FOUND",
+                      "DRAFT_STATE_CONFLICT",
+                      "DRAFT_VERSION_CONFLICT",
+                      "STARTER_SELECTION_REQUIRED",
+                      "PROCESS_DEFINITION_VERSION_EXPIRED",
+                      "PROCESS_DEFINITION_RELATION_CONFLICT",
+                      "PROCESS_DEFINITION_UNAVAILABLE",
+                      "FORM_SNAPSHOT_INVALID",
+                      "FORM_UNSUPPORTED",
+                      "EXCLUSION_INVALID",
+                      "REVIEW_CONTENT_UNAVAILABLE",
+                      "REQUEST_KEY_CONFLICT",
+                      "REVIEW_UNAVAILABLE"
+                    ]
+                  },
+                  "message": {"type":"string","minLength":1,"pattern":"\\S"}
+                }
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "submit_reviewed",
+      "description": "仅供受控的按钮授权处理程序调用。按已展示的 Review、真实点击授权和原 Operation 提交 Java 保存的快照，返回可核实的原操作结果。",
+      "access": "internal",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["reviewId","authorizationEventRef","operationId"],
+        "properties": {
+          "reviewId": {"type":"string","minLength":1,"pattern":"\\S"},
+          "authorizationEventRef": {"type":"string","minLength":1,"pattern":"\\S"},
+          "operationId": {"type":"string","minLength":1,"pattern":"\\S"}
+        }
+      },
+      "outputSchema": {
+        "type": "object",
+        "oneOf": [
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["operationId","outcome","instanceId"],
+            "properties": {
+              "operationId": {"type":"string","minLength":1,"pattern":"\\S"},
+              "outcome": {"enum":["succeeded","superseded"]},
+              "instanceId": {"type":"string","minLength":1,"pattern":"\\S"}
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["operationId","outcome"],
+            "properties": {"operationId":{"type":"string","minLength":1,"pattern":"\\S"},"outcome":{"const":"pending"}}
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["operationId","outcome","code","message"],
+            "properties": {
+              "operationId": {"type":"string","minLength":1,"pattern":"\\S"},
+              "outcome": {"const":"rejected"},
+              "code": {
+                "enum": [
+                  "REVIEW_INVALID",
+                  "DRAFT_VERSION_CONFLICT",
+                  "REVIEW_CONTENT_CHANGED",
+                  "RETENTION_POLICY_CHANGED",
+                  "PROCESS_DEFINITION_VERSION_EXPIRED",
+                  "PROCESS_DEFINITION_UNAVAILABLE",
+                  "STARTER_SELECTION_REQUIRED",
+                  "SUBMISSION_VALIDATION_FAILED",
+                  "SUBMISSION_FORBIDDEN"
+                ]
+              },
+              "message": {"type":"string","minLength":1,"pattern":"\\S"}
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["error"],
+            "properties": {
+              "error": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["code","message"],
+                "properties": {
+                  "code": {
+                    "enum": [
+                      "INVALID_ARGUMENT",
+                      "PERMISSION_DENIED",
+                      "AUTHORIZATION_INVALID",
+                      "OPERATION_BINDING_CONFLICT",
+                      "SUBMIT_UNAVAILABLE"
+                    ]
+                  },
+                  "message": {"type":"string","minLength":1,"pattern":"\\S"}
+                }
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "get_submission_result",
+      "description": "仅供受控程序在员工再次查询原申请或准备依赖其状态的操作时，按本人原 operationId 读取权威结果。引证原实例、已有拒绝或不能再发起的依据；只读核对不执行、重试或关闭操作。",
+      "access": "internal",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["operationId"],
+        "properties": {"operationId":{"type":"string","minLength":1,"pattern":"\\S"}}
+      },
+      "outputSchema": {
+        "type": "object",
+        "oneOf": [
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["operationId","outcome","instanceId"],
+            "properties": {
+              "operationId": {"type":"string","minLength":1,"pattern":"\\S"},
+              "outcome": {"enum":["succeeded","superseded"]},
+              "instanceId": {"type":"string","minLength":1,"pattern":"\\S"}
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["operationId","outcome","reason"],
+            "properties": {
+              "operationId": {"type":"string","minLength":1,"pattern":"\\S"},
+              "outcome": {"enum":["pending","unknown","confirmed_not_started"]},
+              "reason": {"type":"string","minLength":1,"pattern":"\\S"}
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["operationId","outcome","code","message"],
+            "properties": {
+              "operationId": {"type":"string","minLength":1,"pattern":"\\S"},
+              "outcome": {"const":"rejected"},
+              "code": {
+                "enum": [
+                  "REVIEW_INVALID",
+                  "DRAFT_VERSION_CONFLICT",
+                  "REVIEW_CONTENT_CHANGED",
+                  "RETENTION_POLICY_CHANGED",
+                  "PROCESS_DEFINITION_VERSION_EXPIRED",
+                  "PROCESS_DEFINITION_UNAVAILABLE",
+                  "STARTER_SELECTION_REQUIRED",
+                  "SUBMISSION_VALIDATION_FAILED",
+                  "SUBMISSION_FORBIDDEN"
+                ]
+              },
+              "message": {"type":"string","minLength":1,"pattern":"\\S"}
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["error"],
+            "properties": {
+              "error": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["code","message"],
+                "properties": {
+                  "code": {"enum":["INVALID_ARGUMENT","PERMISSION_DENIED","OPERATION_UNAVAILABLE","QUERY_UNAVAILABLE"]},
+                  "message": {"type":"string","minLength":1,"pattern":"\\S"}
+                }
+              }
+            }
+          }
+        ]
+      }
+    }
+  ]
+}
