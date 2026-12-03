@@ -149,8 +149,9 @@ async function verify(employees, sample, admin, round) {
     ASSISTANT_SAMPLE_PREFIX: sample.prefix,
     ASSISTANT_T2_GATE_DIR: gate,
     ASSISTANT_CHECKPOINT_FILE: checkpoints,
-    ASSISTANT_MODEL_EMPLOYEES: employees.map((u) => u.userId).join(','),
+    ASSISTANT_SYNTHETIC_EMPLOYEES: employees.map((u) => u.userId).join(','),
     ASSISTANT_MODEL_DEPLOYMENTS: sample.models.map((m) => m.deploymentId).join(','),
+    ASSISTANT_SYNTHETIC_ONLY: 'true',
   }
   for (const u of employees) {
     env['T0_' + u.label + '_USER'] = u.userName
@@ -500,7 +501,7 @@ async function verify(employees, sample, admin, round) {
       assert.equal(sql('SELECT COUNT(*) FROM wf_assistant_session WHERE owner_id=' + u.userId), '0')
     }
     execFileSync('pwsh', ['-NoProfile', '-File', 'deploy/Start-Assistant-T1.ps1', '-Conversation'], {
-      env: { ...env, ASSISTANT_MODEL_EMPLOYEES: '' },
+      env: { ...env, ASSISTANT_SYNTHETIC_EMPLOYEES: '' },
       stdio: 'inherit',
     })
   }

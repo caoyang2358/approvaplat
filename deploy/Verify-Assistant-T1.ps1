@@ -1,6 +1,6 @@
 #requires -Version 7.4
 [CmdletBinding()]
-param([switch]$Conversation, [PSCredential]$BrowserCredential)
+param([switch]$Conversation, [PSCredential]$BrowserCredential, [ValidateSet('Create','Cleanup','Access','Conversation')][string]$Demo)
 
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
@@ -16,7 +16,7 @@ $environmentNames = @(
     'WORKFLOW_REDIS_TEST_HOST', 'WORKFLOW_REDIS_TEST_PORT',
     'WORKFLOW_REDIS_TEST_PASSWORD', 'WORKFLOW_E2E_REDIS_PORT',
     'PLAYWRIGHT_CHANNEL', 'T1_JAR_SHA256',
-    'T0_A_USER', 'T0_A_PASSWORD', 'T0_B_USER', 'T0_B_PASSWORD'
+    'T0_A_USER', 'T0_A_PASSWORD', 'T0_B_USER', 'T0_B_PASSWORD', 'DEMO_USERNAME', 'DEMO_PASSWORD'
 )
 $previousEnvironment = @{}
 foreach ($name in $environmentNames) {
@@ -66,14 +66,22 @@ function Test-CaptchaValue([string]$Expected) {
 try {
     Set-ApprovedDatabaseEnvironment
 
-    if ($Conversation) {
+    if ($Demo) {
+        if (!(Test-Path -LiteralPath $serviceStatePath)) { throw 'Start the local demo service first.' }
+        if ($Demo -in @('Access','Conversation')) {
+            $demoCredential = Import-Clixml -LiteralPath (Join-Path $root '.local/assistant-demo/employee.credential.xml')
+            $env:DEMO_USERNAME = $demoCredential.UserName
+            $env:DEMO_PASSWORD = $demoCredential.GetNetworkCredential().Password
+        }
+    }
+    if ($Conversation -or $Demo) {
         if ($BrowserCredential) {
             $env:WORKFLOW_E2E_USERNAME = $BrowserCredential.UserName
             $env:WORKFLOW_E2E_PASSWORD = $BrowserCredential.GetNetworkCredential().Password
         }
-        if (!$env:WORKFLOW_E2E_USERNAME -or !$env:WORKFLOW_E2E_PASSWORD) { throw 'T2 fixture provisioning requires the approved browser administrator credential.' }
+        if (!$Demo -and (!$env:WORKFLOW_E2E_USERNAME -or !$env:WORKFLOW_E2E_PASSWORD)) { throw 'T2 fixture provisioning requires the approved browser administrator credential.' }
     }
-    foreach ($label in $(if (!$Conversation) { 'A','B' })) {
+    foreach ($label in $(if (!$Conversation -and !$Demo) { 'A','B' })) {
         $credentialPath = Join-Path $root ".local/t0-$label.credential.xml"
         $credential = Import-Clixml -LiteralPath $credentialPath
         if (-not ($credential -is [PSCredential])) { throw "T0 employee $label credential is unavailable." }
@@ -82,7 +90,7 @@ try {
             $credential.GetNetworkCredential().Password, 'Process')
         Remove-Variable credential
     }
-    if (!$Conversation -and $env:T0_A_USER -eq $env:T0_B_USER) { throw 'T0 employee credentials must identify two employees.' }
+    if (!$Conversation -and !$Demo -and $env:T0_A_USER -eq $env:T0_B_USER) { throw 'T0 employee credentials must identify two employees.' }
 
     if (-not (Test-Path -LiteralPath $serviceStatePath)) {
         Remove-Item Env:WORKFLOW_VERIFICATION_STATE_PATH -ErrorAction SilentlyContinue
@@ -123,7 +131,10 @@ try {
 
     Push-Location $root
     try {
-        if ($Conversation) { node bin/verify-assistant-t2.mjs } else { node bin/verify-assistant-t1.cjs }
+        if ($Demo -in @('Create','Cleanup')) { node bin/assistant-demo.mjs ($Demo.ToLowerInvariant()) }
+        elseif ($Demo) { node bin/verify-assistant-demo.mjs $Demo }
+        elseif ($Conversation) { node bin/verify-assistant-t2.mjs }
+        else { node bin/verify-assistant-t1.cjs }
         if ($LASTEXITCODE -ne 0) { throw 'The real employee and MCP verification failed.' }
     } finally {
         Pop-Location
@@ -149,7 +160,7 @@ try {
         else { [Environment]::SetEnvironmentVariable($name, $previousEnvironment[$name], 'Process') }
     }
 
-    if ($servicesStartedHere -or (Test-Path -LiteralPath $serviceStatePath)) {
+    if (!$Demo -and ($servicesStartedHere -or (Test-Path -LiteralPath $serviceStatePath))) {
         try {
             & (Join-Path $PSScriptRoot 'Stop-Assistant-T1.ps1')
         } catch {

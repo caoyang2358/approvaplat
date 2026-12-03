@@ -28,7 +28,8 @@ class AssistantAccessTest {
         when(database.update(eq(INSERT), eq("766d27dc-6ac8-45c8-b1c8-084b4058b064"), eq(106L)))
                 .thenReturn(1);
         AssistantAccess access = new AssistantAccess(database, mock(TokenService.class),
-                mock(SysPermissionService.class), "a".repeat(48), "b".repeat(48), false);
+                mock(SysPermissionService.class), "a".repeat(48), "b".repeat(48), false,
+                false, java.util.List.of());
 
         try (MockedStatic<IdUtils> identifiers = mockStatic(IdUtils.class)) {
             identifiers.when(IdUtils::randomUUID)
@@ -43,5 +44,24 @@ class AssistantAccessTest {
             verify(database, times(1)).update(INSERT,
                     "766d27dc-6ac8-45c8-b1c8-084b4058b064", 106L);
         }
+    }
+
+    @Test
+    void assistantModelUseFollowsDataPolicyWithoutBecomingAnEmployeePermission() {
+        var database = mock(JdbcTemplate.class);
+        var tokens = mock(TokenService.class);
+        var permissions = mock(SysPermissionService.class);
+        var normalPolicy = new AssistantAccess(database, tokens, permissions,
+                "a".repeat(48), "b".repeat(48), true, false, java.util.List.of());
+        var syntheticPolicy = new AssistantAccess(database, tokens, permissions,
+                "a".repeat(48), "b".repeat(48), true, true, java.util.List.of(106L));
+        var closedPolicy = new AssistantAccess(database, tokens, permissions,
+                "a".repeat(48), "b".repeat(48), false, false, java.util.List.of());
+
+        assertThat(normalPolicy.modelDataAllowed(106L)).isTrue();
+        assertThat(normalPolicy.modelDataAllowed(107L)).isTrue();
+        assertThat(syntheticPolicy.modelDataAllowed(106L)).isTrue();
+        assertThat(syntheticPolicy.modelDataAllowed(107L)).isFalse();
+        assertThat(closedPolicy.modelDataAllowed(106L)).isFalse();
     }
 }

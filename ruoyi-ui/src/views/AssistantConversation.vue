@@ -27,7 +27,7 @@
         <div v-if="!events.length" class="empty">
           <el-icon class="chat-symbol"><ChatDotRound /></el-icon>
           <h2>{{ loading || reading ? '正在读取会话…' : selected ? '当前会话' : '开始对话' }}</h2>
-          <p v-if="canCompose && !reading">你可以问我能做什么，也可以查询你能发起的审批流程。</p>
+          <p v-if="canCompose && modelUseAllowed && !reading">你可以问我能做什么，也可以查询你能发起的审批流程。</p>
         </div>
         <ol v-else class="conversation" aria-label="当前会话消息" aria-live="polite">
           <li v-for="event in events" :key="event.eventId">
@@ -48,12 +48,12 @@
           <button type="button" @click="reload">重新加载</button>
           <a v-if="localPlatform" href="http://127.0.0.1:11024/assistant">前往本机助手工作台</a>
         </p>
-        <p v-else-if="!loading && !enabled" class="notice" role="status">当前账号尚未获准使用模型对话。试聊请使用已授权的合成员工账号。</p>
+        <p v-else-if="!loading && modelUseReason" class="notice" role="status">{{ modelUseReason }}</p>
         <p v-if="sendError" role="status" class="notice">{{ sendError }}</p>
         <form class="composer" @submit.prevent="send">
           <textarea v-model="draft" aria-label="给审批助手的消息" placeholder="给审批助手发消息"
             :disabled="!canCompose || sending" maxlength="16384" rows="2" @keydown.enter="onEnter" />
-          <button class="send" type="submit" :disabled="!canCompose || sending || !draft.trim()">发送</button>
+          <button class="send" type="submit" :disabled="!canCompose || !modelUseAllowed || sending || !draft.trim()">发送</button>
         </form>
       </footer>
     </section>
@@ -68,9 +68,10 @@ import useUserStore from '@/store/modules/user'
 
 const user = useUserStore()
 const sessions = ref([]), selected = ref(''), events = ref([])
-const enabled = ref(false), loading = ref(true), reading = ref(false), sending = ref(false)
+const assistantAvailable = ref(false), modelUseAllowed = ref(false), modelUseReason = ref('')
+const loading = ref(true), reading = ref(false), sending = ref(false)
 const issue = ref(''), sendError = ref(''), draft = ref(''), historyOpen = ref(false), transcript = ref(null)
-const canCompose = computed(() => enabled.value && !loading.value && !issue.value)
+const canCompose = computed(() => assistantAvailable.value && !loading.value && !issue.value)
 const base = '/assistant/sessions'
 const storageKey = () => 'assistant-session-' + user.id
 const localPlatform = window.location.hostname === '127.0.0.1' && window.location.port === '1024'
@@ -78,7 +79,7 @@ const options = { suppressErrorMessage: true }
 let timer, epoch = 0, disposed = false
 
 function title(item) {
-  return item.title || (enabled.value ? '新对话' : '会话记录')
+  return item.title || (assistantAvailable.value ? '新对话' : '会话记录')
 }
 function formatTime(value) {
   const date = new Date(value)
@@ -100,7 +101,7 @@ async function refreshMessages(version) {
   const follow = !events.value.length || (el && el.scrollHeight - el.scrollTop - el.clientHeight < 80)
   events.value = rows
   const item = sessions.value.find(s => s.sessionId === id)
-  if (enabled.value && item && rows[0]?.content) item.title = rows[0].content.slice(0, 48)
+  if (item && rows[0]?.content) item.title = rows[0].content.slice(0, 48)
   if (follow) {
     await nextTick()
     if (current(version) && el) el.scrollTop = el.scrollHeight
@@ -112,17 +113,20 @@ async function reload() {
   try {
     const info = await request.get('/assistant/conversations', options)
     if (!current(version)) return
-    enabled.value = info.chatEnabled
+    assistantAvailable.value = info.assistantAvailable
+    modelUseAllowed.value = info.modelUseAllowed
+    modelUseReason.value = info.modelUseReason || ''
     sessions.value = info.sessions
     const prior = selected.value || sessionStorage.getItem(storageKey())
     const id = sessions.value.find(s => s.sessionId === prior)?.sessionId || sessions.value[0]?.sessionId || ''
     if (id !== selected.value) setSelection(id)
-    if (!enabled.value) { draft.value = ''; events.value = [] }
     await refreshMessages(version)
     if (current(version)) issue.value = ''
   } catch {
     if (current(version)) {
-      enabled.value = false
+      assistantAvailable.value = false
+      modelUseAllowed.value = false
+      modelUseReason.value = ''
       sessions.value = []
       events.value = []
       issue.value = localPlatform ? '此平台入口未能加载审批会话。' : '暂时无法读取审批会话，请检查登录状态后重试。'
@@ -165,6 +169,10 @@ function onEnter(event) {
 }
 async function send() {
   if (!canCompose.value || sending.value || !draft.value.trim()) return
+  if (!modelUseAllowed.value) {
+    sendError.value = modelUseReason.value
+    return
+  }
   const content = draft.value
   sending.value = true
   clearTimeout(timer)

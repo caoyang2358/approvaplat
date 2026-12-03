@@ -13,7 +13,7 @@ try {
     a: [{ eventId: 'e1', content: '第一笔合成提问', reply: '第一笔合成答复', closed: true }],
     b: [{ eventId: 'e2', content: '第二笔合成提问', reply: '第二笔合成答复', closed: true }]
   }
-  let enabled = true, posts = 0
+  let modelUseAllowed = true, posts = 0
   await context.route('**/prod-api/**', async route => {
     const path = new URL(route.request().url()).pathname.replace('/prod-api', '')
     const method = route.request().method()
@@ -22,8 +22,10 @@ try {
     if (path === '/getInfo') {
       data = { code: 200, user: {userName: 'fixture', nickName: '合成', userId: 5}, roles: ['employee'], permissions: [] }
     } else if (path === '/assistant/conversations') {
-      data = { chatEnabled: enabled, sessions: Object.entries(rows).map(([sessionId, items]) => ({
-        sessionId, title: enabled ? items[0]?.content : null, createdAt: '2026-12-03T12:00:00Z'
+      data = { assistantAvailable: true, modelUseAllowed,
+        modelUseReason: modelUseAllowed ? '' : '当前开发环境仅允许合成演示素材发送给模型，请勿输入真实员工业务数据或票据信息。',
+        sessions: Object.entries(rows).map(([sessionId, items]) => ({
+        sessionId, title: items[0]?.content, createdAt: '2026-12-03T12:00:00Z'
       })) }
     } else if (path === '/assistant/sessions' && method === 'POST') {
       rows.c = []
@@ -31,11 +33,11 @@ try {
     } else if (messages) {
       const history = rows[messages[1]]
       if (method === 'POST') {
-        assert.ok(enabled)
+        assert.ok(modelUseAllowed)
         posts++
         history.push({eventId: 'e3', content: route.request().postDataJSON().content, reply: '合成回答', closed: true})
       }
-      data = enabled ? history : history.map(e => ({ ...e, content: null, reply: null }))
+      data = history
     }
     await route.fulfill({ json: data })
   })
@@ -60,13 +62,15 @@ try {
   await page.getByRole('button', {name: /第一笔合成提问/}).click()
   await expect(transcript).toContainText('第一笔合成答复')
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
-  enabled = false
+  modelUseAllowed = false
   await page.reload()
-  await expect(box).toBeDisabled()
-  await expect(page.getByRole('status').filter({hasText: '当前账号尚未获准'})).toBeVisible()
-  await expect(page.locator('.chat-page')).not.toContainText('第一笔合成')
+  await expect(box).toBeEnabled()
+  await expect(page.locator('.new-chat')).toBeEnabled()
+  await expect(page.getByRole('button', {name: '发送'})).toBeDisabled()
+  await expect(page.getByRole('status').filter({hasText: '仅允许合成演示素材'})).toBeVisible()
+  await expect(transcript).toContainText('第一笔合成答复')
   assert.equal(posts, 1)
-  console.log('PASS built desktop and mobile UI: navigation, history, refresh, sending and restricted account')
+  console.log('PASS built desktop and mobile UI: navigation, history, sending, and explicit model data policy')
 } finally {
   await browser.close()
 }

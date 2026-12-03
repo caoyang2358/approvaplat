@@ -29,7 +29,7 @@ class AssistantSessionMysqlTest {
         var db=new JdbcTemplate(source);
         var identities=mock(SysPermissionService.class);
         var tokens=mock(TokenService.class);
-        var access=new AssistantAccess(db,tokens,identities,"x".repeat(32),"y".repeat(32),true);
+        var access=new AssistantAccess(db,tokens,identities,"x".repeat(32),"y".repeat(32),true,false,java.util.List.of());
         new TransactionTemplate(new DataSourceTransactionManager(source)).executeWithoutResult(status->{
             var owner=employee(db,UUID.randomUUID().toString());
             var login=new LoginUser(owner,100L,new SysUser(),Set.of(AssistantAccess.TOOL));
@@ -37,7 +37,6 @@ class AssistantSessionMysqlTest {
             when(identities.loadIdentity(owner)).thenReturn(login);
             when(tokens.readOriginalLogin(login.getToken())).thenReturn(login);
             when(tokens.deriveAes256Key("assistant-auth-scope")).thenReturn(new javax.crypto.spec.SecretKeySpec(new byte[32],"AES"));
-            org.springframework.test.util.ReflectionTestUtils.setField(access,"modelEmployees",java.util.List.of(owner));
             var session=access.createSession(owner);
             var input=UUID.randomUUID().toString();
             var first=access.assign(login,session,input,"合成原文一");
@@ -62,12 +61,15 @@ class AssistantSessionMysqlTest {
             assertThat(access.admit(second,first.eventId())).isTrue();
             assertThat(access.history(owner,session).get(0)).containsEntry("reply","合成原答复");
             var overview = access.conversationOverview(owner);
-            assertThat(overview).containsEntry("chatEnabled", true);
+            assertThat(overview).containsEntry("assistantAvailable", true).containsEntry("modelUseAllowed", true);
             assertThat(overview.get("sessions").toString()).contains(session, "合成原文一");
-            org.springframework.test.util.ReflectionTestUtils.setField(access,"modelEmployees",java.util.List.of());
-            var restricted = access.conversationOverview(owner);
-            assertThat(restricted).containsEntry("chatEnabled", false);
-            assertThat(restricted.get("sessions").toString()).contains(session).doesNotContain("合成原文一");
+            var restrictedAccess = new AssistantAccess(db,tokens,identities,"x".repeat(32),"y".repeat(32),true,true,java.util.List.of());
+            var restricted = restrictedAccess.conversationOverview(owner);
+            assertThat(restricted).containsEntry("assistantAvailable", true).containsEntry("modelUseAllowed", false);
+            assertThat(restricted.get("modelUseReason").toString()).contains("合成演示");
+            assertThat(restricted.get("sessions").toString()).contains(session, "合成原文一");
+            assertThat(restrictedAccess.history(owner,session).get(0))
+                    .containsEntry("content", "合成原文一").containsEntry("reply", "合成原答复");
             db.update("UPDATE wf_assistant_session SET revoked_at=CURRENT_TIMESTAMP(6) WHERE session_id=?", session);
             assertThat(access.conversationOverview(owner).get("sessions")).isEqualTo(java.util.List.of());
             assertThatThrownBy(()->access.history(owner+1,session)).isInstanceOf(org.springframework.web.server.ResponseStatusException.class);
@@ -85,7 +87,7 @@ class AssistantSessionMysqlTest {
                 System.getenv("WORKFLOW_MYSQL_TEST_PASSWORD"));
         var db=new JdbcTemplate(source);
         var access=new AssistantAccess(db,mock(TokenService.class),mock(SysPermissionService.class),
-                "x".repeat(32),"y".repeat(32),false);
+                "x".repeat(32),"y".repeat(32),false,false,java.util.List.of());
         var first=UUID.randomUUID().toString();
         var second=UUID.randomUUID().toString();
         var tx=new TransactionTemplate(new DataSourceTransactionManager(source));

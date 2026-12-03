@@ -13,6 +13,21 @@ param(
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 $localRoot = Join-Path $root '.local/assistant-t1'
+$demoPolicyPath = Join-Path $root '.local/assistant-demo/policy.json'
+$demoPolicy = $null
+$useDefaultDemo = !$PSBoundParameters.ContainsKey('Conversation') -or $Conversation
+if ($useDefaultDemo -and !$env:ASSISTANT_T2_GATE_DIR -and !$PSBoundParameters.ContainsKey('AllowSyntheticModel') -and (Test-Path -LiteralPath $demoPolicyPath)) {
+    $demoPolicy = Get-Content -LiteralPath $demoPolicyPath -Raw | ConvertFrom-Json
+    if ($demoPolicy.mode -cne 'synthetic-demo' -or $demoPolicy.employeeId -le 0 -or
+        @($demoPolicy.deploymentIds).Count -lt 1 -or
+        @($demoPolicy.deploymentIds | Where-Object { $_ -notmatch '^[0-9a-f-]{36}$' }).Count -gt 0) {
+        throw 'The local synthetic assistant demo policy is invalid.'
+    }
+    $Conversation = $true
+    $AllowSyntheticModel = $true
+}
+$syntheticEmployees = if ($demoPolicy) { [string]$demoPolicy.employeeId } else { $env:ASSISTANT_SYNTHETIC_EMPLOYEES }
+$syntheticDeployments = if ($demoPolicy) { @($demoPolicy.deploymentIds) -join ',' } else { $env:ASSISTANT_MODEL_DEPLOYMENTS }
 $logs = Join-Path $localRoot 'logs'
 $statePath = Join-Path $localRoot 'services.json'
 $workflowScript = Join-Path $root 'bin/workflow-test-environment.ps1'
@@ -198,6 +213,8 @@ try {
         ASSISTANT_JAVA_SERVICE_KEY = $tls.javaServiceKey
         ASSISTANT_DELIVERY_SERVICE_KEY = $tls.deliveryServiceKey
         ASSISTANT_HISTORY_ALLOWED = ($Conversation -and $AllowSyntheticModel).ToString().ToLowerInvariant()
+        ASSISTANT_SYNTHETIC_ONLY = ($Conversation -and $AllowSyntheticModel).ToString().ToLowerInvariant()
+        ASSISTANT_SYNTHETIC_EMPLOYEES = $syntheticEmployees
         SPRING_DATA_REDIS_HOST = '127.0.0.1'
         SPRING_DATA_REDIS_PORT = '6379'
         SPRING_DATA_REDIS_DATABASE = '0'
@@ -218,6 +235,8 @@ try {
         ASSISTANT_T1_GATE_DIR = (Join-Path $localRoot 'gates')
         ASSISTANT_T1_TRACE_FILE = (Join-Path $localRoot 'mcp-trace.jsonl')
         ASSISTANT_SERVER_PORT = "$AssistantPort"
+        ASSISTANT_SYNTHETIC_ONLY = ($Conversation -and $AllowSyntheticModel).ToString().ToLowerInvariant()
+        ASSISTANT_MODEL_DEPLOYMENTS = $syntheticDeployments
     }
     $webEnvironment = @{
         WEB_PORT = "$WebPort"

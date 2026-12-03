@@ -42,16 +42,27 @@ public class AssistantAccess {
     private final SysPermissionService permissions;
     private final String incoming;
     private final boolean historyPolicy;
-    @Value("${assistant.model-employees:}")
-    private List<Long> modelEmployees = List.of();
+    private final boolean syntheticOnlyPolicy;
+    private final List<Long> syntheticEmployees;
 
-    private boolean maySend(long owner) {
-        return historyPolicy && modelEmployees.contains(owner);
+    boolean modelDataAllowed(long owner) {
+        return historyPolicy && (!syntheticOnlyPolicy || syntheticEmployees.contains(owner));
+    }
+
+    private String modelPolicyReason(boolean allowed) {
+        if (!historyPolicy) return "当前运行环境的数据使用政策未允许将会话内容发送给模型。";
+        if (syntheticOnlyPolicy) {
+            if (allowed) return "本机演示仅可输入合成素材，请勿输入真实员工业务数据或票据信息。";
+            return "当前开发环境仅允许合成演示素材发送给模型，此账号的会话内容无法发送。";
+        }
+        return "";
     }
 
     AssistantAccess(JdbcTemplate db, TokenService tokens, SysPermissionService permissions,
             @Value("${assistant.client-key}") String incoming, @Value("${assistant.delivery-key}") String outgoing,
-            @Value("${assistant.history-allowed:false}") boolean historyPolicy) {
+            @Value("${assistant.history-allowed:false}") boolean historyPolicy,
+            @Value("${assistant.synthetic-only:true}") boolean syntheticOnlyPolicy,
+            @Value("${assistant.synthetic-employees:}") List<Long> syntheticEmployees) {
         if (incoming.length() < 32 || outgoing.length() < 32 || incoming.equals(outgoing)) {
             throw new IllegalArgumentException("Configure distinct assistant service keys of at least 32 characters");
         }
@@ -60,6 +71,8 @@ public class AssistantAccess {
         this.permissions = permissions;
         this.incoming = incoming;
         this.historyPolicy = historyPolicy;
+        this.syntheticOnlyPolicy = syntheticOnlyPolicy;
+        this.syntheticEmployees = List.copyOf(syntheticEmployees);
     }
     boolean authenticates(String presented) {
         return MessageDigest.isEqual(bytes(incoming), bytes(presented));
@@ -153,7 +166,7 @@ public class AssistantAccess {
         boolean allowed=row.cap && mayList(current);
         return new Access(current,new Delivery(event,session,row.kind),allowed,
                 ref(String.join("|",Long.toString(row.owner),row.login,session,CLIENT,"approval-mcp")),
-                ref(allowed ? TOOL : ""),maySend(row.owner));
+                ref(allowed ? TOOL : ""),modelDataAllowed(row.owner));
     }
 
     Access verifyFinish(String event, String session) {
@@ -189,16 +202,17 @@ public class AssistantAccess {
 
     Map<String,Object> conversationOverview(long owner) {
         if (permissions.loadIdentity(owner) == null) throw denied();
-        boolean allowed = maySend(owner);
+        boolean modelAllowed = modelDataAllowed(owner);
         var conversations = db.queryForList("""
                 SELECT s.session_id AS sessionId, s.created_at AS createdAt,
-                       CASE WHEN ? THEN LEFT(e.input_text, 48) END AS title
+                       LEFT(e.input_text, 48) AS title
                 FROM wf_assistant_session s
                 LEFT JOIN wf_assistant_event e ON e.session_id=s.session_id AND e.session_seq=1
                 WHERE s.owner_id=? AND s.revoked_at IS NULL
                 ORDER BY s.created_at DESC, s.session_id
-                """, allowed, owner);
-        return Map.of("chatEnabled", allowed, "sessions", conversations);
+                """, owner);
+        return Map.of("assistantAvailable", true, "modelUseAllowed", modelAllowed,
+                "modelUseReason", modelPolicyReason(modelAllowed), "sessions", conversations);
     }
 
     @Transactional
@@ -220,10 +234,11 @@ public class AssistantAccess {
                 || permissions.loadIdentity(owner)==null) throw denied();
         return db.queryForList("""
                 SELECT event_id AS eventId,input_id AS inputId,
-                    CASE WHEN ? THEN input_text END AS content,result_ref AS resultRef,
-                    CASE WHEN ? THEN result_text END AS reply,closed_at IS NOT NULL AS closed
-                FROM wf_assistant_event WHERE session_id=? AND event_kind=? ORDER BY session_seq
-                """,maySend(owner),maySend(owner),session,TEXT);
+                    input_text AS content,result_ref AS resultRef,
+                    result_text AS reply,closed_at IS NOT NULL AS closed
+                FROM wf_assistant_event e JOIN wf_assistant_session s ON s.session_id=e.session_id
+                WHERE s.session_id=? AND s.owner_id=? AND s.revoked_at IS NULL AND e.event_kind=? ORDER BY e.session_seq
+                """,session,owner,TEXT);
     }
 
     List<Delivery> pendingText() {
