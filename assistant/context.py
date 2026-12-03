@@ -5,6 +5,12 @@ import re
 
 from .registry import CatalogEntry
 
+class ModelDataDenied(PermissionError):
+    """Data-use policy forbids a model projection, independently of business access."""
+
+
+POLICY_NOTICE = "当前数据使用政策不允许将本轮内容发送给模型，本轮已停止。"
+
 RULES = (
     "结合员工原话及会话历史，帮助员工选择流程、回答审批问题。user 的 content 是原话，"
     "replyTo 是实际回复关系，只有外层 fileRefs 表示本次上传。历史工具结果表示当时读到的事实。"
@@ -15,7 +21,10 @@ RULES = (
     "即使 processName 是字面量字符串 {} 也属于筛选；要查全请省略所有字段。"
     "只有 ALL 且 result.total 为 0 才能说本人没有可发起的候选。UNVERIFIED 表示本次目录未核实。"
     "运行环境若提供 source=java 的后续确认，请按 relatedToolCallId 关联原调用，说明先前观察及后来状态。"
-    "仅向员工报告有依据的事实。"
+    "当前版本提供审批问答、按本人权限查询流程目录、筛选和回顾。需要列出全部时逐项列出本次完整结果。"
+    "助手目前只读。即使员工确认了流程，也不能代为发起、创建或保存草稿、处理附件或提交审批。"
+    "被要求办理时，说明可帮忙查询，并请员工在原平台的发起流程页面手动办理。"
+    "不要承诺稍后代办、让员工确认后等你执行，或声称已办理。仅向员工报告有依据的事实。"
 )
 
 
@@ -27,7 +36,7 @@ def project(
     messages: list, event: str, tools: list[CatalogEntry], observations: dict, history_allowed: bool
 ) -> dict:
     if not history_allowed:
-        raise PermissionError("History transmission denied")
+        raise ModelDataDenied
     if sum(m["role"] == "user" and m["id"] == event for m in messages) != 1:
         raise ValueError("Missing or repeated current input")
     wire = [{"role": "system", "content": RULES}]
@@ -78,8 +87,10 @@ def project(
             if call_id in receipts and not observation.get("projected"):
                 value = receipts[call_id]["result"]
                 if c["name"] == "list_startable_processes":
-                    extent = "UNVERIFIED" if "error" in value else ("FILTERED" if c["args"] else "ALL")
-                    value = {"source": "java", "catalogExtent": extent, "result": value}
+                    if "error" in value:
+                        value = {"source": "java", "status": value["error"]["code"], "result": value}
+                    else:
+                        value = {"source": "java", "catalogExtent": "FILTERED" if c["args"] else "ALL", "result": value}
             elif "status" in observation:
                 value = {"source": "harness", "status": observation["status"]}
                 if observation["status"] == "INVALID_ARGUMENTS":

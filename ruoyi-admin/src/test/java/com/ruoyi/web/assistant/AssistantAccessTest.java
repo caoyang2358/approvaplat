@@ -13,6 +13,7 @@ import org.mockito.MockedStatic;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import com.ruoyi.common.utils.uuid.IdUtils;
+import com.ruoyi.common.core.domain.model.LoginUser;
 import com.ruoyi.framework.web.service.SysPermissionService;
 import com.ruoyi.framework.web.service.TokenService;
 
@@ -63,5 +64,16 @@ class AssistantAccessTest {
         assertThat(syntheticPolicy.modelDataAllowed(106L)).isTrue();
         assertThat(syntheticPolicy.modelDataAllowed(107L)).isFalse();
         assertThat(closedPolicy.modelDataAllowed(106L)).isFalse();
+        for (long owner : new long[]{106L, 107L}) {
+            var employee = mock(LoginUser.class);
+            when(permissions.loadIdentity(owner)).thenReturn(employee);
+            when(employee.getPermissions()).thenReturn(owner == 106L
+                    ? java.util.Set.of("workflow:process:startList") : java.util.Set.of());
+            assertThat(normalPolicy.conversationOverview(owner))
+                    .containsEntry("assistantAvailable", true).containsEntry("modelUseAllowed", true);
+            assertThat(closedPolicy.conversationOverview(owner))
+                    .containsEntry("assistantAvailable", true).containsEntry("modelUseAllowed", false);
+            assertThat(AssistantAccess.mayList(employee)).isEqualTo(owner == 106L);
+        }
     }
 }

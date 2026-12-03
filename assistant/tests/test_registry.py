@@ -2,9 +2,13 @@ from __future__ import annotations
 
 import copy
 import json
+import os
 import tempfile
 import unittest
+from contextlib import asynccontextmanager
 from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, patch
 
 from assistant.registry import CatalogError, ToolRegistry
 
@@ -65,6 +69,47 @@ class ToolRegistryTests(unittest.TestCase):
             path.write_text('{"contractVersion":1,"contractVersion":1,"tools":[]}', encoding="utf-8")
             with self.assertRaises(CatalogError):
                 ToolRegistry(str(path))
+
+
+class ProductionCatalogTests(unittest.IsolatedAsyncioTestCase):
+    async def test_employee_event_passes_every_java_pair_and_preserves_filter(self):
+        # Use the production event handler. Substitute only the graph driver and its remote endpoints.
+        settings = SimpleNamespace(contract_path=str(CONTRACT), java_base_url="https://localhost",
+                                   java_service_key="fixture", java_ca_file="unused")
+        with patch("assistant.config.Settings.from_env", return_value=settings):
+            from assistant import server
+
+        event = server.Delivery(eventId="11111111-1111-1111-1111-111111111111",
+                                sessionId="22222222-2222-2222-2222-222222222222", eventKind="employee_text")
+        pairs = [("first:1:1", "one"), ("second:3:2", "two")]
+        rows = [{"definitionId": definition, "deploymentId": deployment} for definition, deployment in pairs]
+
+        @asynccontextmanager
+        async def transport(event_id, session_id):
+            self.assertEqual((event_id, session_id), (event.eventId, event.sessionId))
+            yield "scoped MCP"
+
+        async def query(session, entry, args):
+            self.assertEqual(session, "scoped MCP")
+            subset = rows if args == {} else rows[1:]
+            return {"total": len(subset), "items": subset}
+
+        returned = []
+        async def drive(graph, saver, session_id, run, content, closed_run, admit):
+            for args in ({}, {"processName": "second"}):
+                result = await run.invoke("list_startable_processes", args)
+                returned.append([(row["definitionId"], row["deploymentId"]) for row in result["items"]])
+
+        auth = {"historyAllowed": True, "content": "合成查询", "delivered": 0, "expires": 10}
+        with (patch.dict(os.environ, ASSISTANT_MODEL_DEPLOYMENTS="one", ASSISTANT_SYNTHETIC_ONLY="true"),
+              patch.object(server.app, "state", SimpleNamespace(model=None, graph=None, saver=None)),
+              patch.object(server, "java_context", AsyncMock(return_value=auth)),
+              patch.object(server.client, "transport", transport),
+              patch.object(server.client, "invoke", AsyncMock(side_effect=query)) as invoke,
+              patch.object(server, "advance", drive)):
+            await server.process_text(event)
+        self.assertEqual(returned, [pairs, pairs[1:]])
+        self.assertEqual([c.args[2] for c in invoke.await_args_list], [{}, {"processName": "second"}])
 
 
 if __name__ == "__main__":

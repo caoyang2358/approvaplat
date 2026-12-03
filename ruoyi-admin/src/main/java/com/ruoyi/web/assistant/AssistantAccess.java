@@ -61,8 +61,8 @@ public class AssistantAccess {
     AssistantAccess(JdbcTemplate db, TokenService tokens, SysPermissionService permissions,
             @Value("${assistant.client-key}") String incoming, @Value("${assistant.delivery-key}") String outgoing,
             @Value("${assistant.history-allowed:false}") boolean historyPolicy,
-            @Value("${assistant.synthetic-only:true}") boolean syntheticOnlyPolicy,
-            @Value("${assistant.synthetic-employees:}") List<Long> syntheticEmployees) {
+            @Value("#{environment.matchesProfiles('assistant-fixture')}") boolean syntheticOnlyPolicy,
+            @Value("${assistant.fixture-employees:}") List<Long> syntheticEmployees) {
         if (incoming.length() < 32 || outgoing.length() < 32 || incoming.equals(outgoing)) {
             throw new IllegalArgumentException("Configure distinct assistant service keys of at least 32 characters");
         }
@@ -186,7 +186,7 @@ public class AssistantAccess {
     }
 
     Map<String,Object> context(Access access) {
-        if (!TEXT.equals(access.delivery.eventKind)) return access.view();
+        if (!TEXT.equals(access.delivery.eventKind) || !access.historyAllowed) return access.view();
         var row=db.queryForMap("""
                 SELECT input_text AS content,UNIX_TIMESTAMP(first_dispatch) AS delivered,UNIX_TIMESTAMP(expires_at) AS expires
                 FROM wf_assistant_event WHERE event_id=? AND closed_at IS NULL
@@ -273,7 +273,7 @@ public class AssistantAccess {
                 d.eventId,d.sessionId);
         if (ref.equals(current.get("result_ref"))) return;
         try {
-            if (!verify(d.eventId,d.sessionId,false).historyAllowed) content=null;
+            if (!verify(d.eventId,d.sessionId,false).historyAllowed) content=modelPolicyReason(false);
         } catch (ResponseStatusException unavailable) { content=null; }
         storeResult(d,ref,content);
     }

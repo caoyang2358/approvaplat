@@ -15,7 +15,8 @@ class ProjectionTests(unittest.TestCase):
         for args, result, scope in [
             ({"processName": "{}"}, {"total": 0, "items": []}, "FILTERED"),
             ({}, {"total": 0, "items": []}, "ALL"),
-            ({}, {"error": {"code": "RESULT_INCOMPLETE"}}, "UNVERIFIED"),
+            ({}, {"error": {"code": "RESULT_INCOMPLETE"}}, "RESULT_INCOMPLETE"),
+            ({}, {"error": {"code": "PERMISSION_DENIED"}}, "PERMISSION_DENIED"),
         ]:
             call = {"id": "C1", "name": "list_startable_processes", "args": args}
             history = [
@@ -25,7 +26,8 @@ class ProjectionTests(unittest.TestCase):
             ]
             wire = project(history, "E1", [], {}, True)["messages"]
             self.assertEqual(
-                json.loads(wire[-1]["content"]), {"source": "java", "catalogExtent": scope, "result": result}
+                json.loads(wire[-1]["content"]),
+                {"source": "java", ("status" if "error" in result else "catalogExtent"): scope, "result": result},
             )
 
     def test_late_receipt_and_reply_source(self):

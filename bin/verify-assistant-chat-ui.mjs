@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
 
 const { chromium, expect } = createRequire(new URL('../ruoyi-ui/package.json', import.meta.url))('@playwright/test')
-const baseURL = 'http://127.0.0.1:11024'
+const baseURL = process.env.WORKFLOW_E2E_BASE_URL || 'http://127.0.0.1:1024'
 const browser = await chromium.launch({ channel: 'msedge' })
 try {
   const context = await browser.newContext({ baseURL, serviceWorkers: 'block' })
@@ -23,7 +23,7 @@ try {
       data = { code: 200, user: {userName: 'fixture', nickName: '合成', userId: 5}, roles: ['employee'], permissions: [] }
     } else if (path === '/assistant/conversations') {
       data = { assistantAvailable: true, modelUseAllowed,
-        modelUseReason: modelUseAllowed ? '' : '当前开发环境仅允许合成演示素材发送给模型，请勿输入真实员工业务数据或票据信息。',
+        modelUseReason: modelUseAllowed ? '' : '当前运行环境的数据使用政策未允许将会话内容发送给模型。',
         sessions: Object.entries(rows).map(([sessionId, items]) => ({
         sessionId, title: items[0]?.content, createdAt: '2026-12-03T12:00:00Z'
       })) }
@@ -67,7 +67,7 @@ try {
   await expect(box).toBeEnabled()
   await expect(page.locator('.new-chat')).toBeEnabled()
   await expect(page.getByRole('button', {name: '发送'})).toBeDisabled()
-  await expect(page.getByRole('status').filter({hasText: '仅允许合成演示素材'})).toBeVisible()
+  await expect(page.getByRole('status').filter({hasText: '数据使用政策'})).toBeVisible()
   await expect(transcript).toContainText('第一笔合成答复')
   assert.equal(posts, 1)
   console.log('PASS built desktop and mobile UI: navigation, history, sending, and explicit model data policy')

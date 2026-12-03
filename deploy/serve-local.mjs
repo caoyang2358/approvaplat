@@ -219,5 +219,5 @@ server.on('error', (error) => {
 });
 server.listen(webPort, '127.0.0.1', () => {
   console.log(`ApprovaPlat: http://127.0.0.1:${webPort}`);
-  console.log(`Backend: http://127.0.0.1:${backendPort}`);
+  console.log(`Backend: ${backendTls ? 'https' : 'http'}://127.0.0.1:${backendPort}`);
 });

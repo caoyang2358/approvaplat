@@ -151,7 +151,6 @@ async function verify(employees, sample, admin, round) {
     ASSISTANT_CHECKPOINT_FILE: checkpoints,
     ASSISTANT_SYNTHETIC_EMPLOYEES: employees.map((u) => u.userId).join(','),
     ASSISTANT_MODEL_DEPLOYMENTS: sample.models.map((m) => m.deploymentId).join(','),
-    ASSISTANT_SYNTHETIC_ONLY: 'true',
   }
   for (const u of employees) {
     env['T0_' + u.label + '_USER'] = u.userName
@@ -660,12 +659,12 @@ async function verifyLoss(base, employees, admin, gate, env) {
       const row = await until(async () =>
         (await relogin(path)).find((e) => e.eventId === denied.eventId && e.closed)
       )
-      assert.equal(row.reply, null)
+      assert.match(row.reply, /数据使用政策/)
       assert.ok(!existsSync(gate + '/requests-' + denied.eventId))
       assert.ok(!existsSync(gate + '/thread-access-' + denied.eventId))
       evidence.push({
         originalLoginInvalid: { event: pending.eventId, subsequentModel: 0, subsequentTools: 0 },
-        policyDenied: { event: denied.eventId, model: 0, reply: null },
+        policyDenied: { event: denied.eventId, model: 0, policyNotice: true },
         reopenedSession: sessionId,
       })
     } finally {

@@ -11,7 +11,7 @@ from langgraph.runtime import Runtime
 from langgraph.types import Command, Send
 
 from . import executor
-from .context import project
+from .context import ModelDataDenied, POLICY_NOTICE, project
 from .model import CapacityError, request_body
 from .runtime import Limits, remaining, timeout
 from .state import ApplicationState
@@ -37,7 +37,7 @@ class Run:
         async with asyncio.timeout(timeout(step, "read_wait", final=True)):
             policy = await self.authorize()
             if not policy["historyAllowed"]:
-                raise PermissionError
+                raise ModelDataDenied
             allowed = policy["allowedMcp"]
             if self.catalog is None and allowed:
                 self.catalog = {item.name: item for item in await self.discover()}
@@ -117,13 +117,19 @@ async def model(step, config: RunnableConfig, runtime: Runtime[Run]):
             body = request_body(context)
             # Discovery and request assembly can take time. Recheck immediately before send.
             current = await run.authorize()
-            if not current["historyAllowed"] or any(t.name not in current["allowedMcp"] for t in tools):
+            if not current["historyAllowed"]:
+                raise ModelDataDenied
+            if any(t.name not in current["allowedMcp"] for t in tools):
                 raise PermissionError
+            if run.model is None:
+                return finish(step, "模型服务尚未配置凭据，本轮未发送给模型。")
             message_id = f"{run.event}/model/{step['models']}"
             ids = {c["id"] for m in history for c in m.get("toolCalls", [])}
             answer = await run.model.ask(body, timeout(step, "model_wait", step["final"]), message_id, ids)
     except CapacityError:
         return finish(step, "完整会话超过模型容量，本轮已停止。")
+    except ModelDataDenied:
+        return finish(step, POLICY_NOTICE)
     except PermissionError:
         return finish(step, "当前会话未获准继续处理。")
     except ValueError:
@@ -156,6 +162,15 @@ def proposal_and_receipts(step, config):
     return proposal, receipts
 
 
+def stop_for_policy(step, proposal, receipts, observations):
+    # Preserve pairing for next turn without projecting blocked data or calling M again.
+    observations = dict(observations)
+    for call in proposal["toolCalls"]:
+        if call["id"] not in receipts:
+            observations.setdefault(call["id"], {"status": "MODEL_DATA_DENIED"})
+    return finish({**step, "observations": observations}, POLICY_NOTICE)
+
+
 async def prepare(step, config: RunnableConfig, runtime: Runtime[Run]):
     run = runtime.context
     proposal, receipts = proposal_and_receipts(step, config)
@@ -172,6 +187,10 @@ async def prepare(step, config: RunnableConfig, runtime: Runtime[Run]):
         else:
             try:
                 entry = (await run.visible(step)).get(call["name"])
+            except ModelDataDenied:
+                if retry:
+                    observations[cid] = {"status": "UNKNOWN"}
+                return stop_for_policy(step, proposal, receipts, observations)
             except Exception:
                 entry = None
             if entry is None or entry.digest != step["projection"].get(call["name"]):
@@ -198,7 +217,7 @@ async def prepare(step, config: RunnableConfig, runtime: Runtime[Run]):
 
 async def execute(step, config: RunnableConfig, runtime: Runtime[Run]):
     run = runtime.context
-    proposal, _ = proposal_and_receipts(step, config)
+    proposal, receipts = proposal_and_receipts(step, config)
     call = next(c for c in proposal["toolCalls"] if c["id"] == step["call"])
     cid = call["id"]
     bound = call.get("writeBinding")
@@ -219,6 +238,14 @@ async def execute(step, config: RunnableConfig, runtime: Runtime[Run]):
                     timeout(step, "read_wait")
                     uncertain = True
                     result = await run.invoke(entry, args)
+        except ModelDataDenied:
+            # A write already sent to a receiver may have committed.
+            observations = dict(step["observations"])
+            if bound and uncertain:
+                observations[cid] = {"status": "UNKNOWN"}
+            return stop_for_policy(step, proposal, receipts, observations)
+        except PermissionError:
+            status = "PERMISSION_DENIED"
         except Exception:
             pass  # Remote acceptance can be unknown even after local cancellation.
     if result is not None:

@@ -46,7 +46,6 @@
       <footer>
         <p v-if="issue" class="notice" role="status">{{ issue }}
           <button type="button" @click="reload">重新加载</button>
-          <a v-if="localPlatform" href="http://127.0.0.1:11024/assistant">前往本机助手工作台</a>
         </p>
         <p v-else-if="!loading && modelUseReason" class="notice" role="status">{{ modelUseReason }}</p>
         <p v-if="sendError" role="status" class="notice">{{ sendError }}</p>
@@ -74,7 +73,6 @@ const issue = ref(''), sendError = ref(''), draft = ref(''), historyOpen = ref(f
 const canCompose = computed(() => assistantAvailable.value && !loading.value && !issue.value)
 const base = '/assistant/sessions'
 const storageKey = () => 'assistant-session-' + user.id
-const localPlatform = window.location.hostname === '127.0.0.1' && window.location.port === '1024'
 const options = { suppressErrorMessage: true }
 let timer, epoch = 0, disposed = false
 
@@ -129,7 +127,7 @@ async function reload() {
       modelUseReason.value = ''
       sessions.value = []
       events.value = []
-      issue.value = localPlatform ? '此平台入口未能加载审批会话。' : '暂时无法读取审批会话，请检查登录状态后重试。'
+      issue.value = '暂时无法读取审批会话，请检查登录状态后重试。'
     }
   } finally {
     if (current(version)) {

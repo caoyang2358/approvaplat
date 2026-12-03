@@ -95,13 +95,7 @@ async def process_text(d):
 
     async def invoke(entry, args):
         async with client.transport(d.eventId, d.sessionId) as session:
-            value = await client.invoke(session, entry, args)
-        # Local synthetic-only runs must not send results from other deployments.
-        approved = set(os.environ.get("ASSISTANT_MODEL_DEPLOYMENTS", "").split(","))
-        synthetic_only = os.environ.get("ASSISTANT_SYNTHETIC_ONLY", "true").lower() != "false"
-        if synthetic_only and any(row["deploymentId"] not in approved for row in value.get("items", [])):
-            raise PermissionError("Catalog includes data outside approved model scope")
-        return value
+            return await client.invoke(session, entry, args)
 
     async def deliver(ref, content):
         try:

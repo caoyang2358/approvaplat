@@ -62,7 +62,7 @@ try {
     await expect(page.locator('.assistant-message p')).toHaveCount(2)
     await expect(page.locator('.assistant-message p').last()).toContainText('合成审批演示流程')
     const snapshot = JSON.parse(execFileSync('.local/t1-venv/Scripts/python.exe', [
-      '-m', 'assistant.tests.read_thread_evidence', '.local/assistant/checkpoints.sqlite', sessionId,
+      '-m', 'assistant.tests.read_thread_evidence', '.local/assistant-t1/fixture.sqlite', sessionId,
     ], { encoding: 'utf8', env: { ...process.env, PYTHONUTF8: '1' } }))
     assert.equal(snapshot.threadId, sessionId)
     const messages = snapshot.state.messages

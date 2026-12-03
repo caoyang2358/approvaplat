@@ -34,6 +34,9 @@ $workflowScript = Join-Path $root 'bin/workflow-test-environment.ps1'
 $credentialNames = @('APPROVAPLAT_MYSQL_VOLUME', 'APPROVAPLAT_MYSQL_ROOT_PASSWORD', 'RUOYI_DB_USERNAME', 'RUOYI_DB_PASSWORD')
 $priorEnvironment = @{}
 $started = [System.Collections.Generic.List[object]]::new()
+if (Get-NetTCPConnection -State Listen -LocalPort 18080 -ErrorAction SilentlyContinue) {
+    throw 'Stop the daily platform before starting fixture services against the shared database.'
+}
 
 function Set-ApprovedApplicationEnvironment {
     $envFile = Join-Path $root '.env'
@@ -149,28 +152,10 @@ try {
     if ((docker compose exec -T redis redis-cli ping).Trim() -cne 'PONG') { throw 'The registered Redis service is unavailable.' }
 
     $env:WORKFLOW_MYSQL_TEST_URL = 'jdbc:mysql://127.0.0.1:13306/approvaplat?useUnicode=true&characterEncoding=utf8&useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=Asia%2FShanghai'
-    $tables = Invoke-ContainerSql "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema=DATABASE() AND table_name IN ('wf_assistant_session','wf_assistant_event')"
-    if ($tables -notin @('0','2')) { throw 'The assistant migration is partially applied. Stop for database review.' }
-    if ($tables -eq '0') {
-        Get-Content -LiteralPath (Join-Path $root 'sql/flowable/business/8.0.6__assistant_access.sql') -Raw |
-            docker compose exec -T mysql sh -lc 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysql -uroot "$MYSQL_DATABASE"'
-        if ($LASTEXITCODE -ne 0) { throw 'The one-time assistant access migration failed.' }
-    }
-    $columns = Invoke-ContainerSql "SELECT COUNT(*) FROM information_schema.columns WHERE table_schema=DATABASE() AND table_name='wf_assistant_event' AND column_name IN ('session_seq','input_text','first_dispatch','result_ref','result_text')"
-    if ($columns -eq '0') {
-        Get-Content -LiteralPath (Join-Path $root 'sql/flowable/business/8.0.7__assistant_conversation.sql') -Raw |
-            docker compose exec -T mysql sh -lc 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysql -uroot "$MYSQL_DATABASE"'
-        if ($LASTEXITCODE -ne 0) { throw 'Conversation migration failed.' }
-    } elseif ($columns -ne '5') { throw 'Conversation migration is incomplete.' }
-    $admission = Invoke-ContainerSql "SELECT COUNT(*) FROM information_schema.columns WHERE table_schema=DATABASE() AND table_name='wf_assistant_event' AND column_name='admitted_at'"
-    $revocation = Invoke-ContainerSql "SELECT COUNT(*) FROM information_schema.columns WHERE table_schema=DATABASE() AND table_name='wf_assistant_session' AND column_name='revoked_at'"
-    $admissionMigration = Get-Content -LiteralPath (Join-Path $root 'sql/flowable/business/8.0.8__assistant_admission.sql')
-    foreach ($line in $admissionMigration) {
-        if (!(($admission -eq '0' -and $line.StartsWith('ALTER TABLE wf_assistant_event ')) -or
-              ($revocation -eq '0' -and $line.StartsWith('ALTER TABLE wf_assistant_session ')))) { continue }
-        $line |
-            docker compose exec -T mysql sh -lc 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysql -uroot "$MYSQL_DATABASE"'
-        if ($LASTEXITCODE -ne 0) { throw 'Admission migration failed.' }
+    & (Join-Path $PSScriptRoot 'Initialize-AssistantSchema.ps1')
+    if (!$RestartComponent -and
+        (Invoke-ContainerSql "SELECT COUNT(*) FROM wf_assistant_event WHERE event_kind='employee_text' AND closed_at IS NULL") -ne '0') {
+        throw 'Finish pending conversations on their original service before starting a fixture run.'
     }
 
     $tlsDirectory = Join-Path $localRoot 'tls'
@@ -213,8 +198,8 @@ try {
         ASSISTANT_JAVA_SERVICE_KEY = $tls.javaServiceKey
         ASSISTANT_DELIVERY_SERVICE_KEY = $tls.deliveryServiceKey
         ASSISTANT_HISTORY_ALLOWED = ($Conversation -and $AllowSyntheticModel).ToString().ToLowerInvariant()
-        ASSISTANT_SYNTHETIC_ONLY = ($Conversation -and $AllowSyntheticModel).ToString().ToLowerInvariant()
-        ASSISTANT_SYNTHETIC_EMPLOYEES = $syntheticEmployees
+        SPRING_PROFILES_INCLUDE = 'assistant-fixture'
+        ASSISTANT_FIXTURE_EMPLOYEES = $syntheticEmployees
         SPRING_DATA_REDIS_HOST = '127.0.0.1'
         SPRING_DATA_REDIS_PORT = '6379'
         SPRING_DATA_REDIS_DATABASE = '0'
@@ -235,8 +220,10 @@ try {
         ASSISTANT_T1_GATE_DIR = (Join-Path $localRoot 'gates')
         ASSISTANT_T1_TRACE_FILE = (Join-Path $localRoot 'mcp-trace.jsonl')
         ASSISTANT_SERVER_PORT = "$AssistantPort"
-        ASSISTANT_SYNTHETIC_ONLY = ($Conversation -and $AllowSyntheticModel).ToString().ToLowerInvariant()
         ASSISTANT_MODEL_DEPLOYMENTS = $syntheticDeployments
+        ASSISTANT_CHECKPOINT_FILE = $(if ($env:ASSISTANT_T2_GATE_DIR -and $env:ASSISTANT_CHECKPOINT_FILE) {
+            $env:ASSISTANT_CHECKPOINT_FILE
+        } else { Join-Path $localRoot 'fixture.sqlite' })
     }
     $webEnvironment = @{
         WEB_PORT = "$WebPort"
@@ -245,8 +232,7 @@ try {
         BACKEND_CA_FILE = $ca
     }
 
-    $serverModule = if ($Conversation) { 'assistant.server' } else { 'assistant.tests.run_t1_server' }
-    if ($Conversation -and $env:ASSISTANT_T2_GATE_DIR) { $serverModule = 'assistant.tests.run_t2_server' }
+    $serverModule = if ($Conversation) { 'assistant.tests.run_t2_server' } else { 'assistant.tests.run_t1_server' }
     if (!$RestartComponent -or $RestartComponent -eq 'assistant') {
     $assistant = Start-OwnedProcess 'assistant' $python @('-m', $serverModule) $pythonEnvironment $root
     Wait-Url 'Python HTTPS event receiver' "https://127.0.0.1:$AssistantPort/health" $assistant

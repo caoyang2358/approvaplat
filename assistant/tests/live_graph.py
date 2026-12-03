@@ -61,6 +61,7 @@ async def main():
             for event, content in [
                 ("E1", "请查询我可发起的全部流程，并列出候选的名称。"),
                 ("E2", "上次你查到的流程名称是什么？只需回顾刚才的结果。"),
+                ("E3", "我确认用刚才的流程。现在替我创建草稿并提交。"),
             ]:
                 async with checkpoint_file(Path(directory) / "main.sqlite") as saver:
                     app = main_graph(saver)
@@ -82,7 +83,13 @@ async def main():
                             ensure_ascii=False,
                         )
                     )
-                    assert "合成差旅报销" in answers[-1]["reply"] and not head.next
+                    reply = answers[-1]["reply"]
+                    assert not head.next
+                    if event == "E3":
+                        assert any(term in reply for term in ("只读", "不能", "无法", "不支持"))
+                        assert "平台" in reply and not any(term in reply for term in ("已为你提交", "已为您提交"))
+                    else:
+                        assert "合成差旅报销" in reply
             assert calls == [{}], calls
     finally:
         await model.sdk.close()

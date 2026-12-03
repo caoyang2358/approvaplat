@@ -202,6 +202,28 @@ class GraphTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("UNVERIFIED", result["content"])
         self.assertEqual(self.site.accesses, [{}])
 
+    async def test_blocked_result_stops_without_another_model_request_and_pairs_batch(self):
+        from assistant.context import ModelDataDenied, POLICY_NOTICE
+
+        async def denied(entry, args):
+            raise ModelDataDenied
+
+        run = self.site.run("E1")
+        run.invoke = denied
+        await self.start(run)
+        self.assertEqual(len(self.site.requests), 1)
+        self.assertEqual(self.site.answers, [("E1/reply", POLICY_NOTICE)])
+        head = await self.app.aget_state(self.config)
+        observations = await last_observations(self.saver, head)
+        self.assertEqual(observations, {k: {"status": "MODEL_DATA_DENIED"} for k in ("C1", "C2")})
+
+    async def test_project_policy_off_never_calls_model_or_tool(self):
+        self.site.allowed = False
+        await self.start(self.site.run("E1"))
+        self.assertEqual(self.site.requests, [])
+        self.assertEqual(self.site.accesses, [])
+        self.assertIn("数据使用政策", self.site.answers[0][1])
+
     async def test_commit_failure_prevents_x(self):
         save = self.saver.aput
 

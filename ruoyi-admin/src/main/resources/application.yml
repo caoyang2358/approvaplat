@@ -44,9 +44,6 @@ assistant:
   receiver-ca-file: ${ASSISTANT_RECEIVER_CA_FILE:}
   # Access to the assistant follows employee login. This setting controls model data use only.
   history-allowed: ${ASSISTANT_HISTORY_ALLOWED:false}
-  # Local synthetic-data restrictions are separate from platform roles and assistant access.
-  synthetic-only: ${ASSISTANT_SYNTHETIC_ONLY:true}
-  synthetic-employees: ${ASSISTANT_SYNTHETIC_EMPLOYEES:}
 
 # 默认环境只启用基础健康端点；生产 Prometheus 和分组探针由受控部署覆盖配置开启。
 management:

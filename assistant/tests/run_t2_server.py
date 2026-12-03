@@ -7,8 +7,10 @@ from pathlib import Path
 import uvicorn
 
 from assistant import server
+from assistant.context import ModelDataDenied
 
-gate = Path(os.environ["ASSISTANT_T2_GATE_DIR"])
+gate = Path(os.environ["ASSISTANT_T2_GATE_DIR"]) if os.environ.get("ASSISTANT_T2_GATE_DIR") else None
+approved_deployments = set(os.environ.get("ASSISTANT_MODEL_DEPLOYMENTS", "").split(","))
 original = server.ModelAdapter.ask
 original_invoke = server.client.invoke
 original_post = server.private_post
@@ -32,6 +34,9 @@ async def observed_post(delivery, path, **fields):
 async def tool(session, entry, args):
     result = await original_invoke(session, entry, args)
     if entry.name == "list_startable_processes":
+        if any(row["deploymentId"] not in approved_deployments for row in result.get("items", [])):
+            raise ModelDataDenied
+    if gate and entry.name == "list_startable_processes":
         with (gate / "reads.jsonl").open("a", encoding="utf-8") as log:
             log.write(
                 json.dumps(
@@ -76,10 +81,11 @@ async def observed(self, body, timeout, message_id, previous_ids):
     return answer
 
 
-server.ModelAdapter.ask = observed
 server.client.invoke = tool
-server.private_post = observed_post
-server.advance = observed_advance
+if gate:
+    server.ModelAdapter.ask = observed
+    server.private_post = observed_post
+    server.advance = observed_advance
 if __name__ == "__main__":
     uvicorn.run(
         server.app,
