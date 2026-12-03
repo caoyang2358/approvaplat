@@ -14,9 +14,18 @@ Windows 示例使用 PowerShell 7。Windows 与 WSL 分别安装依赖，避免�
 
 开始助手任务前，从[实施前基线清单](docs/specs/travel-expense-assistant/preimplementation-baseline-review.md)进入。按[产品决定与 AC](docs/specs/travel-expense-assistant/spec.md)、[最新有效技术决定](docs/specs/travel-expense-assistant/design.md)及对应专项和机器契约实现。历史 Case Schema、早期架构图和实验夹具仅供溯源。
 
-按[分阶段任务](docs/specs/travel-expense-assistant/verification-plan.md#implementation-stages)领取当前阶段，依据[代码归属](docs/specs/travel-expense-assistant/detailed-design.md#implementation-ownership)改动。阶段证据随改动记录环境与版本、运行命令、脱敏样本、期望／实测、外发或业务效果计数、跳过项及适用范围，引用相应 AC 或 TDEC。既有验证命令与测试库使用约束见下文。
+按[分阶段任务](docs/specs/travel-expense-assistant/verification-plan.md#implementation-stages)领取当前阶段，依据[代码归属](docs/specs/travel-expense-assistant/detailed-design.md#implementation-ownership)改动。测试命令和开发库使用约束见下文「验证」。
 
 遇实现障碍先用现有代码或最小隔离实验定位。能在签收边界内修复的适配问题归本阶段处理；若证据表明必须改变产品行为、授权、事务或恢复保证，记录冲突编号、复现证据与影响，提交负责人裁决，继续不受影响的任务。
+
+### 阶段实施与签收
+
+1. **开工说明。** 对照正式 Spec 和当前源码，简述目标、范围、最终可运行的成果，以及要新增、修改、复用的核心模块。沿一次请求说明模块如何协作，按依赖给出实施顺序与关键风险，必要时配一张简图。
+2. **验收清单。** 编码前把本阶段每项正式验收条件映射到需求或验收编号、具体场景和预期结果。执行时在同一清单补记实际命令、环境与版本、脱敏证据位置、实测结果及「通过／失败／未覆盖」。相似用例单列证据。未覆盖项保留在本阶段并说明原因，调整归属须经负责人确认。
+3. **分步联调。** 按模块依赖拆成可运行、可验证的小里程碑。每打通一段调用链就测试并记录，自主推进下一步。真实服务验收使用与当前源码对应的重建产物。涉及核心写入或恢复时，针对同一请求对照实际外发次数、数据库业务变化、回执和用户最终看到的结果。
+4. **复用样本。** 优先沿用现有环境、数据准备和验收脚本。对后续还会使用的合成员工、流程与业务样本，在现有脚本或报告中保留重建步骤、独立核验方法和按本次生成标识回收的办法。
+5. **代码自查。** 对照本阶段 Git diff 检查职责划分、重复实现和多余封装，核实平台与 SDK 原生能力的复用、测试逻辑与正式路径的隔离，以及后续工具接入能否沿用现有接口。逐项核对相关权限、事务与恢复约束，修复普通问题后重跑受影响的验证。
+6. **交接与签收。** 在[阶段报告目录](docs/verification/travel-expense-assistant/)记录可运行成果、核心源码位置、实际调用链、验收清单、自查结果和遗留事项。值得复用的工程经验随对应证据简记现象、原因、定位方法、方案取舍及架构影响，让后续会话能从源码复核。阶段内仅在需要变更签收决定或遇到无法局部解决的关键障碍时提交裁决。阶段结束由负责人签收后再开始下一阶段。
 
 ## 报告问题
 
