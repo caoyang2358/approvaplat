@@ -1,0 +1,825 @@
+{
+  "date": "2026-12-03",
+  "implementationCommit": "a7c24244a369f037a52d2c0db06b9162880d1722",
+  "verificationRun": "1c07262a-6e91-4aa6-942c-ce8ebbf14c4c",
+  "transport": "Edge / Java private HTTPS / Python LangGraph / DeepSeek / MCP / Java Flowable and registered MySQL",
+  "artifacts": {
+    "jarSha256": "65f565cf07432f284a6f45622b3ef60ecc6998eba1065de6c31a5fec72d4fef3",
+    "entryHtmlSha256": "2ec449062e23ea837ee0f5722ac275e85fb5e121bfc3abd5297e5f46824a21f1",
+    "python": "3.13.0",
+    "sqlite": "3.45.3",
+    "packages": {
+      "langgraph": "1.0.5",
+      "langgraph-checkpoint-sqlite": "3.0.1",
+      "aiosqlite": "0.21.0",
+      "mcp": "1.26.0",
+      "openai": "3.60.0"
+    }
+  },
+  "employeeRuns": [
+    {
+      "round": 1,
+      "sample": "t2_0c27c1e17c2049",
+      "employeeIds": [
+        152,
+        153
+      ],
+      "deployments": [
+        "00847a36-eefb-11f1-b056-606e41b783af",
+        "00da1456-eefb-11f1-b056-606e41b783af",
+        "010d5966-eefb-11f1-b056-606e41b783af",
+        "01429a46-eefb-11f1-b056-606e41b783af"
+      ],
+      "cleaned": true,
+      "observations": [
+        {
+          "originalWorkbenchSelection": {
+            "type": "process_selected",
+            "definitionId": "t2_0c27c1e17c2049_expense:1:00e84529-eefb-11f1-b056-606e41b783af",
+            "deploymentId": "00da1456-eefb-11f1-b056-606e41b783af"
+          },
+          "stateRoundTrip": true
+        },
+        {
+          "employee": "A",
+          "pairs": [
+            [
+              "011dfb39-eefb-11f1-b056-606e41b783af",
+              "010d5966-eefb-11f1-b056-606e41b783af"
+            ],
+            [
+              "a:3:780080cc-e71e-11f1-b169-88aedd95688e",
+              "77eaaed9-e71e-11f1-b169-88aedd95688e"
+            ],
+            [
+              "b:1:8a07862c-e71e-11f1-b169-88aedd95688e",
+              "89fbc659-e71e-11f1-b169-88aedd95688e"
+            ],
+            [
+              "t2_0c27c1e17c2049_expense:1:00e84529-eefb-11f1-b056-606e41b783af",
+              "00da1456-eefb-11f1-b056-606e41b783af"
+            ],
+            [
+              "t2_0c27c1e17c2049_travel:1:00a68129-eefb-11f1-b056-606e41b783af",
+              "00847a36-eefb-11f1-b056-606e41b783af"
+            ]
+          ],
+          "verifiedDeployment": [
+            "00847a36-eefb-11f1-b056-606e41b783af",
+            "00da1456-eefb-11f1-b056-606e41b783af",
+            "010d5966-eefb-11f1-b056-606e41b783af",
+            "01429a46-eefb-11f1-b056-606e41b783af"
+          ],
+          "redisWriteCommandsDuringRead": 0,
+          "loginSetDelta": 2
+        },
+        {
+          "employee": "B",
+          "pairs": [
+            [
+              "011dfb39-eefb-11f1-b056-606e41b783af",
+              "010d5966-eefb-11f1-b056-606e41b783af"
+            ],
+            [
+              "a:3:780080cc-e71e-11f1-b169-88aedd95688e",
+              "77eaaed9-e71e-11f1-b169-88aedd95688e"
+            ],
+            [
+              "b:1:8a07862c-e71e-11f1-b169-88aedd95688e",
+              "89fbc659-e71e-11f1-b169-88aedd95688e"
+            ],
+            [
+              "t2_0c27c1e17c2049_travel:1:00a68129-eefb-11f1-b056-606e41b783af",
+              "00847a36-eefb-11f1-b056-606e41b783af"
+            ]
+          ],
+          "verifiedDeployment": [
+            "00847a36-eefb-11f1-b056-606e41b783af",
+            "00da1456-eefb-11f1-b056-606e41b783af",
+            "010d5966-eefb-11f1-b056-606e41b783af",
+            "01429a46-eefb-11f1-b056-606e41b783af"
+          ],
+          "redisWriteCommandsDuringRead": 0,
+          "loginSetDelta": 2
+        },
+        {
+          "uiReadTrace": [
+            {
+              "args": {
+                "processName": "合成差旅报销"
+              },
+              "pairs": [
+                [
+                  "t2_0c27c1e17c2049_expense:1:00e84529-eefb-11f1-b056-606e41b783af",
+                  "00da1456-eefb-11f1-b056-606e41b783af"
+                ]
+              ],
+              "error": null
+            }
+          ],
+          "uiReplyExcerpts": [
+            "助手 按名称“合成差旅报销”查询到 1 个候选：\n\n- 名称：合成差旅报销\n- 标识：t2_0c27c1e1",
+            "助手 上次按名称“合成差旅报销”筛选查询到的流程名称是：**合成差旅报销**。\n\n（共 1 个候选，标识 t"
+          ]
+        },
+        {
+          "workbench": {
+            "threadId": "f58a8af0-db2e-4c1a-9e29-ac45ec684994",
+            "checkpointId": "1f1eefb1-fa1b-6aa6-800a-50316e5c183e",
+            "next": [],
+            "state": {
+              "schemaVersion": 2,
+              "messages": [
+                {
+                  "id": "5de3e654-cdd1-447a-9a21-a526ed1ae41b",
+                  "role": "user",
+                  "contentExcerpt": "我已经出差回来了，请按名称查询“合成差旅报销”，告诉我查询到的候选名称。"
+                },
+                {
+                  "role": "assistant",
+                  "id": "5de3e654-cdd1-447a-9a21-a526ed1ae41b/model/1",
+                  "toolCalls": [
+                    {
+                      "id": "call_00_deYzksqh1x7sZzZHUbIJ9299",
+                      "name": "list_startable_processes",
+                      "args": {
+                        "processName": "合成差旅报销"
+                      }
+                    }
+                  ]
+                },
+                {
+                  "id": "5de3e654-cdd1-447a-9a21-a526ed1ae41b/model/1/call_00_deYzksqh1x7sZzZHUbIJ9299",
+                  "role": "tool",
+                  "toolCallId": "call_00_deYzksqh1x7sZzZHUbIJ9299",
+                  "result": {
+                    "total": 1,
+                    "items": [
+                      {
+                        "definitionId": "t2_0c27c1e17c2049_expense:1:00e84529-eefb-11f1-b056-606e41b783af",
+                        "deploymentId": "00da1456-eefb-11f1-b056-606e41b783af",
+                        "processKey": "t2_0c27c1e17c2049_expense",
+                        "processName": "合成差旅报销",
+                        "category": "t2_0c27c1e17c2049",
+                        "version": 1
+                      }
+                    ]
+                  }
+                },
+                {
+                  "id": "5de3e654-cdd1-447a-9a21-a526ed1ae41b/reply",
+                  "role": "assistant",
+                  "contentExcerpt": "按名称“合成差旅报销”查询到 1 个候选：\n\n- 名称：合成差旅报销\n- 标识："
+                },
+                {
+                  "id": "f2813990-3c0b-448e-8ec4-faee467c5694",
+                  "role": "user",
+                  "contentExcerpt": "刚才查询到的流程叫什么？只回顾上次的查询结果。"
+                },
+                {
+                  "id": "f2813990-3c0b-448e-8ec4-faee467c5694/reply",
+                  "role": "assistant",
+                  "contentExcerpt": "上次按名称“合成差旅报销”筛选查询到的流程名称是：**合成差旅报销**。\n\n（共"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "event": "5de3e654-cdd1-447a-9a21-a526ed1ae41b",
+          "modelProjection": [
+            {
+              "id": "5de3e654-cdd1-447a-9a21-a526ed1ae41b/model/1",
+              "roles": [
+                "system",
+                "user"
+              ],
+              "callIds": [],
+              "resultIds": [],
+              "toolNames": [
+                "list_startable_processes"
+              ]
+            },
+            {
+              "id": "5de3e654-cdd1-447a-9a21-a526ed1ae41b/model/2",
+              "roles": [
+                "system",
+                "user",
+                "assistant",
+                "tool"
+              ],
+              "callIds": [
+                "call_00_deYzksqh1x7sZzZHUbIJ9299"
+              ],
+              "resultIds": [
+                "call_00_deYzksqh1x7sZzZHUbIJ9299"
+              ],
+              "toolNames": [
+                "list_startable_processes"
+              ]
+            }
+          ]
+        },
+        {
+          "event": "f2813990-3c0b-448e-8ec4-faee467c5694",
+          "modelProjection": [
+            {
+              "id": "f2813990-3c0b-448e-8ec4-faee467c5694/model/1",
+              "roles": [
+                "system",
+                "user",
+                "assistant",
+                "tool",
+                "assistant",
+                "user"
+              ],
+              "callIds": [
+                "call_00_deYzksqh1x7sZzZHUbIJ9299"
+              ],
+              "resultIds": [
+                "call_00_deYzksqh1x7sZzZHUbIJ9299"
+              ],
+              "toolNames": [
+                "list_startable_processes"
+              ]
+            }
+          ]
+        },
+        {
+          "browserLostAcknowledgement": {
+            "event": "7447bd04-22cd-46ca-8d1c-49e0503e8e4e",
+            "duplicateUserMessages": 0,
+            "clarificationEnded": true,
+            "followUpEvent": "384e6088-b122-4a18-9cbc-5c1d96c31f5d",
+            "threadId": "f58a8af0-db2e-4c1a-9e29-ac45ec684994"
+          }
+        },
+        {
+          "businessBefore": [
+            3,
+            0,
+            8,
+            0
+          ],
+          "businessAfter": [
+            3,
+            0,
+            8,
+            0
+          ],
+          "uiMessages": 2
+        },
+        {
+          "threads": [
+            {
+              "threadId": "f58a8af0-db2e-4c1a-9e29-ac45ec684994",
+              "checkpoint": "1f1eefb2-8027-671a-8016-e8b961822c17",
+              "userEvents": [
+                "5de3e654-cdd1-447a-9a21-a526ed1ae41b",
+                "f2813990-3c0b-448e-8ec4-faee467c5694",
+                "7447bd04-22cd-46ca-8d1c-49e0503e8e4e",
+                "384e6088-b122-4a18-9cbc-5c1d96c31f5d"
+              ]
+            },
+            {
+              "threadId": "57fc0cbd-3e35-4bda-98dc-c1d43c85069e",
+              "checkpoint": "1f1eefb2-c4fe-6214-8000-06f994911f52",
+              "userEvents": [
+                "7c8e0f9a-edbd-4140-ab86-41960b94e483"
+              ]
+            },
+            {
+              "threadId": "540c20fd-1c60-43be-92d4-193e52c32210",
+              "checkpoint": "1f1eefb2-ddb1-694a-8002-2b05f7af0880",
+              "userEvents": [
+                "6d142af5-d8f2-418b-a1b0-32b1d48dca6d"
+              ]
+            }
+          ],
+          "parallelSession": "540c20fd-1c60-43be-92d4-193e52c32210",
+          "parallelCompletedWhileFirstPaused": true,
+          "queuedBeforeRestart": "6913be7a-fc05-4b85-975f-aafa66cb5e91"
+        },
+        {
+          "component": "java",
+          "event": "7c8e0f9a-edbd-4140-ab86-41960b94e483",
+          "sessionId": "57fc0cbd-3e35-4bda-98dc-c1d43c85069e",
+          "original": "57fc0cbd-3e35-4bda-98dc-c1d43c85069e|1796289795.193422|1796289975.193422",
+          "modelRequests": 1,
+          "reply": "收到",
+          "redisObserved": {
+            "loginWrites": 0,
+            "delegationWrites": 0,
+            "cacheWrites": 19,
+            "unclassifiedWrites": 0,
+            "reads": 15
+          }
+        },
+        {
+          "component": "assistant",
+          "event": "a4d8fa25-dd3a-428c-95df-108442989804",
+          "sessionId": "57fc0cbd-3e35-4bda-98dc-c1d43c85069e",
+          "original": "57fc0cbd-3e35-4bda-98dc-c1d43c85069e|1796289828.014794|1796290008.014794",
+          "modelRequests": 1,
+          "reply": "上次模型请求未取得完整回复，本轮已停止。",
+          "redisObserved": {
+            "loginWrites": 0,
+            "delegationWrites": 0,
+            "cacheWrites": 0,
+            "unclassifiedWrites": 0,
+            "reads": 14
+          }
+        }
+      ]
+    },
+    {
+      "round": 2,
+      "sample": "t2_91edd884922a4a",
+      "employeeIds": [
+        154,
+        155
+      ],
+      "deployments": [
+        "5736fef5-eefb-11f1-a74d-606e41b783af",
+        "5789b2e5-eefb-11f1-a74d-606e41b783af",
+        "57b94e75-eefb-11f1-a74d-606e41b783af",
+        "57e4cb55-eefb-11f1-a74d-606e41b783af"
+      ],
+      "cleaned": true,
+      "observations": [
+        {
+          "originalWorkbenchSelection": {
+            "type": "process_selected",
+            "definitionId": "t2_91edd884922a4a_expense:1:5797bca8-eefb-11f1-a74d-606e41b783af",
+            "deploymentId": "5789b2e5-eefb-11f1-a74d-606e41b783af"
+          },
+          "stateRoundTrip": true
+        },
+        {
+          "employee": "A",
+          "pairs": [
+            [
+              "57c6e308-eefb-11f1-a74d-606e41b783af",
+              "57b94e75-eefb-11f1-a74d-606e41b783af"
+            ],
+            [
+              "a:3:780080cc-e71e-11f1-b169-88aedd95688e",
+              "77eaaed9-e71e-11f1-b169-88aedd95688e"
+            ],
+            [
+              "b:1:8a07862c-e71e-11f1-b169-88aedd95688e",
+              "89fbc659-e71e-11f1-b169-88aedd95688e"
+            ],
+            [
+              "t2_91edd884922a4a_expense:1:5797bca8-eefb-11f1-a74d-606e41b783af",
+              "5789b2e5-eefb-11f1-a74d-606e41b783af"
+            ],
+            [
+              "t2_91edd884922a4a_travel:1:57664c58-eefb-11f1-a74d-606e41b783af",
+              "5736fef5-eefb-11f1-a74d-606e41b783af"
+            ]
+          ],
+          "verifiedDeployment": [
+            "5736fef5-eefb-11f1-a74d-606e41b783af",
+            "5789b2e5-eefb-11f1-a74d-606e41b783af",
+            "57b94e75-eefb-11f1-a74d-606e41b783af",
+            "57e4cb55-eefb-11f1-a74d-606e41b783af"
+          ],
+          "redisWriteCommandsDuringRead": 0,
+          "loginSetDelta": 2
+        },
+        {
+          "employee": "B",
+          "pairs": [
+            [
+              "57c6e308-eefb-11f1-a74d-606e41b783af",
+              "57b94e75-eefb-11f1-a74d-606e41b783af"
+            ],
+            [
+              "a:3:780080cc-e71e-11f1-b169-88aedd95688e",
+              "77eaaed9-e71e-11f1-b169-88aedd95688e"
+            ],
+            [
+              "b:1:8a07862c-e71e-11f1-b169-88aedd95688e",
+              "89fbc659-e71e-11f1-b169-88aedd95688e"
+            ],
+            [
+              "t2_91edd884922a4a_travel:1:57664c58-eefb-11f1-a74d-606e41b783af",
+              "5736fef5-eefb-11f1-a74d-606e41b783af"
+            ]
+          ],
+          "verifiedDeployment": [
+            "5736fef5-eefb-11f1-a74d-606e41b783af",
+            "5789b2e5-eefb-11f1-a74d-606e41b783af",
+            "57b94e75-eefb-11f1-a74d-606e41b783af",
+            "57e4cb55-eefb-11f1-a74d-606e41b783af"
+          ],
+          "redisWriteCommandsDuringRead": 0,
+          "loginSetDelta": 2
+        },
+        {
+          "uiReadTrace": [
+            {
+              "args": {
+                "processName": "合成差旅报销"
+              },
+              "pairs": [
+                [
+                  "t2_91edd884922a4a_expense:1:5797bca8-eefb-11f1-a74d-606e41b783af",
+                  "5789b2e5-eefb-11f1-a74d-606e41b783af"
+                ]
+              ],
+              "error": null
+            }
+          ],
+          "uiReplyExcerpts": [
+            "助手 按名称“合成差旅报销”查询的结果：在符合该筛选条件的范围内，共查到 1 个可发起的候选流程：\n\n- *",
+            "助手 上次查询（按名称“合成差旅报销”筛选）得到的候选只有 1 个，它的名称是：**合成差旅报销**。\n\n（"
+          ]
+        },
+        {
+          "workbench": {
+            "threadId": "6468024b-bf96-4dca-87cd-a3cfe25d3818",
+            "checkpointId": "1f1eefb7-707a-6ab5-800a-3a0b723d1066",
+            "next": [],
+            "state": {
+              "schemaVersion": 2,
+              "messages": [
+                {
+                  "id": "a375e62e-a142-4326-be92-d59a597487a0",
+                  "role": "user",
+                  "contentExcerpt": "我已经出差回来了，请按名称查询“合成差旅报销”，告诉我查询到的候选名称。"
+                },
+                {
+                  "role": "assistant",
+                  "id": "a375e62e-a142-4326-be92-d59a597487a0/model/1",
+                  "toolCalls": [
+                    {
+                      "id": "call_00_zOlw9QEdnZl5ksnHgAwI7279",
+                      "name": "list_startable_processes",
+                      "args": {
+                        "processName": "合成差旅报销"
+                      }
+                    }
+                  ]
+                },
+                {
+                  "id": "a375e62e-a142-4326-be92-d59a597487a0/model/1/call_00_zOlw9QEdnZl5ksnHgAwI7279",
+                  "role": "tool",
+                  "toolCallId": "call_00_zOlw9QEdnZl5ksnHgAwI7279",
+                  "result": {
+                    "total": 1,
+                    "items": [
+                      {
+                        "definitionId": "t2_91edd884922a4a_expense:1:5797bca8-eefb-11f1-a74d-606e41b783af",
+                        "deploymentId": "5789b2e5-eefb-11f1-a74d-606e41b783af",
+                        "processKey": "t2_91edd884922a4a_expense",
+                        "processName": "合成差旅报销",
+                        "category": "t2_91edd884922a4a",
+                        "version": 1
+                      }
+                    ]
+                  }
+                },
+                {
+                  "id": "a375e62e-a142-4326-be92-d59a597487a0/reply",
+                  "role": "assistant",
+                  "contentExcerpt": "按名称“合成差旅报销”查询的结果：在符合该筛选条件的范围内，共查到 1 个可发起"
+                },
+                {
+                  "id": "6f9f8dbe-3be4-4341-8807-b04fedcea25b",
+                  "role": "user",
+                  "contentExcerpt": "刚才查询到的流程叫什么？只回顾上次的查询结果。"
+                },
+                {
+                  "id": "6f9f8dbe-3be4-4341-8807-b04fedcea25b/reply",
+                  "role": "assistant",
+                  "contentExcerpt": "上次查询（按名称“合成差旅报销”筛选）得到的候选只有 1 个，它的名称是：**合"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "event": "a375e62e-a142-4326-be92-d59a597487a0",
+          "modelProjection": [
+            {
+              "id": "a375e62e-a142-4326-be92-d59a597487a0/model/1",
+              "roles": [
+                "system",
+                "user"
+              ],
+              "callIds": [],
+              "resultIds": [],
+              "toolNames": [
+                "list_startable_processes"
+              ]
+            },
+            {
+              "id": "a375e62e-a142-4326-be92-d59a597487a0/model/2",
+              "roles": [
+                "system",
+                "user",
+                "assistant",
+                "tool"
+              ],
+              "callIds": [
+                "call_00_zOlw9QEdnZl5ksnHgAwI7279"
+              ],
+              "resultIds": [
+                "call_00_zOlw9QEdnZl5ksnHgAwI7279"
+              ],
+              "toolNames": [
+                "list_startable_processes"
+              ]
+            }
+          ]
+        },
+        {
+          "event": "6f9f8dbe-3be4-4341-8807-b04fedcea25b",
+          "modelProjection": [
+            {
+              "id": "6f9f8dbe-3be4-4341-8807-b04fedcea25b/model/1",
+              "roles": [
+                "system",
+                "user",
+                "assistant",
+                "tool",
+                "assistant",
+                "user"
+              ],
+              "callIds": [
+                "call_00_zOlw9QEdnZl5ksnHgAwI7279"
+              ],
+              "resultIds": [
+                "call_00_zOlw9QEdnZl5ksnHgAwI7279"
+              ],
+              "toolNames": [
+                "list_startable_processes"
+              ]
+            }
+          ]
+        },
+        {
+          "businessBefore": [
+            3,
+            0,
+            8,
+            0
+          ],
+          "businessAfter": [
+            3,
+            0,
+            8,
+            0
+          ],
+          "uiMessages": 2
+        },
+        {
+          "ackLost": {
+            "event": "3d0eb175-6fc9-40eb-a14d-90c265565897",
+            "resultRef": "3d0eb175-6fc9-40eb-a14d-90c265565897/reply",
+            "reply": "已收到。",
+            "recoveredBefore": "c004e311-45c4-421e-b67a-5fc5ce535ae8",
+            "oldModelReplays": 0,
+            "toolReplays": 0,
+            "visibleResults": 1
+          }
+        },
+        {
+          "revokedSession": "ddf84d08-f27c-4a81-bd3b-96253354881f",
+          "historyRequestsToModel": 0,
+          "threadReads": 0
+        },
+        {
+          "revokedTool": {
+            "history": "之前查到的报销流程名称是：**合成差旅报销**。",
+            "current": "本次无法核实新的业务结果，模型未返回完整答复。",
+            "newReads": 0
+          }
+        },
+        {
+          "originalLoginInvalid": {
+            "event": "bda76e27-a255-4d49-821e-15ee1985d508",
+            "subsequentModel": 0,
+            "subsequentTools": 0
+          },
+          "policyDenied": {
+            "event": "db3c08a6-0382-4dd7-9c8d-642e9c0915cb",
+            "model": 0,
+            "reply": null
+          },
+          "reopenedSession": "ddf84d08-f27c-4a81-bd3b-96253354881f"
+        }
+      ]
+    }
+  ],
+  "cleanupReadback": {
+    "manifestCount": 20,
+    "activeEmployees": 0,
+    "activeCategories": 0,
+    "models": 0,
+    "deployments": 0,
+    "sessions": 0,
+    "eventsJoinedToFixtureOwners": 0,
+    "businessCounts": [
+      3,
+      0,
+      8,
+      0
+    ],
+    "captcha": "true",
+    "remainingMonitorClients": 0,
+    "idleRedisWriteChange": 0
+  },
+  "realModelWithSyntheticFixtures": {
+    "roundtripUsage": [
+      {
+        "durationMs": 833,
+        "inputTokens": 737,
+        "outputTokens": 42
+      },
+      {
+        "durationMs": 951,
+        "inputTokens": 814,
+        "outputTokens": 91
+      }
+    ],
+    "catalog": [
+      {
+        "scenario": "available",
+        "dispatches": [
+          {
+            "processName": "合成车票报销"
+          },
+          {}
+        ],
+        "conclusionExcerpt": "实际结果如下：\n\n1. **按名称“合成车票报销”筛选**：0 条。这只是筛选范围内的空结果，不能据此说没有候选流程。\n2. **取消全部筛选后查询本人可发起的流程**：共 1 条，即\n   - 流程名称：**合成费用报销**\n   - 业务标识：test\n   - 分类：SYNTHETIC\n   - 版本：v1（definitionId T:1:9，deploymentId S9）\n\n也就是说，没有名为“合成车票报销”的流程，但你名下有一个“合成费用报销”可以发起——你已经"
+      },
+      {
+        "scenario": "empty",
+        "dispatches": [
+          {
+            "processName": "合成车票报销"
+          },
+          {}
+        ],
+        "conclusionExcerpt": "两步查询的实际结果如下：\n\n1. **按名称“合成车票报销”筛选**：0 条（这是筛选范围的结果，范围未核实是否覆盖全部）。\n2. **取消全部筛选、查询本人可发起的全部流程**：目录范围为“全部（ALL）”，结果 0 条。\n\n也就是说，本次全量查询已核实：你当前**没有可发起且无需手动选人的候选流程**，其中也包括车票报销类流程。\n\n所以这次返回后的报销，暂时无法通过我这边可查到的流程发起。可能的原因（我没有进一步依据，仅作提示）：该流程未对你开放、需要管理员另行配置，或者"
+      },
+      {
+        "scenario": "incomplete",
+        "dispatches": [
+          {
+            "processName": "合成车票报销"
+          },
+          {}
+        ],
+        "conclusionExcerpt": "两次查询结果如下：\n\n1. **按名称“合成车票报销”筛选**：结果为 0 条（筛选范围，未找到匹配）。\n2. **取消全部筛选（查全）**：查询失败，返回 `RESULT_INCOMPLETE`「未能取得完整部署集合」，目录范围未核实。\n\n所以现在还不能下结论说“你本人没有可发起的车票报销流程”——第二步没有查全，只是查询失败。建议稍后重试；如果重试仍不完整，就需要确认流程目录部署是否正常。要我重试一次吗？"
+      }
+    ],
+    "history": [
+      {
+        "case": "past",
+        "answerExcerpt": "上次读到的金额是 **960 元**（读取的是“合成杭州草稿”，当时版本 revision=7）。"
+      },
+      {
+        "case": "current",
+        "answerExcerpt": "当前无法核实：本次没有可调用的工具。刚才读到的是该草稿第 7 版、金额 960 元；你在原页面后续修改后的最新金额，我这边看不到续版本或报错状态，不能确认已经变更成功。请你在原页面保存后刷新查看最终金额，以页面显示为准。"
+      },
+      {
+        "case": "late",
+        "answerExcerpt": "杭州那笔申请的情况：\n\n- 最初状态：提交保存后返回“未确认（UNKNOWN）”，当时不能确定是否保存成功。\n- 后来确认结果：已确认保存成功（CONFIRMED）。\n- 草稿号：D001。"
+      },
+      {
+        "case": "ambiguity",
+        "answerExcerpt": "您好，要办出差的话，先确认一下您现在处于哪个阶段：\n\n1. **出发前**：需要提交出差申请、走审批；\n2. **出差返回后**：需要办理差旅报销。\n\n请问您是要**出发前申请出差**，还是**出差回来后报销**？另外方便的话，请告诉我出差的事由和大概时间，我好帮您选择对应的流程。"
+      },
+      {
+        "case": "two_drafts",
+        "answerExcerpt": "你提到有两笔杭州申请，一笔周一出发、一笔周五出发，但“帮我改一下杭州那笔”还没说明是改哪一笔，也没说具体要改什么。\n\n请补充两点：\n1. 要改的是周一出发那笔，还是周五出发那笔？\n2. 具体改什么（比如日期、行程、交通、住宿等）？\n\n另外，这两笔申请目前是否已经审批通过、是出发前修改还是返回后报销调整，也请确"
+      },
+      {
+        "case": "new_draft",
+        "answerExcerpt": "您这次是周五去杭州、需要**另开一笔申请**，并且**不要修改原来周一那笔**，我理解得对吗？\n\n目前我这边没有可用的查询工具，无法核实您之前周一去杭州那笔申请的具体信息；如果您需要先确认原申请状态，请提供申请单号或稍后在系统里查询。等您确认后，我再按“新开周五去杭州的出差申请”继续帮您选择流程。"
+      }
+    ],
+    "graph": [
+      {
+        "event": "E1",
+        "roles": [
+          "user",
+          "assistant",
+          "assistant",
+          "tool",
+          "assistant"
+        ],
+        "toolCalls": [
+          {
+            "parameters": {}
+          },
+          {}
+        ],
+        "fixtureDispatches": [
+          {}
+        ],
+        "ref": "E1/reply"
+      },
+      {
+        "event": "E2",
+        "roles": [
+          "user",
+          "assistant",
+          "assistant",
+          "tool",
+          "assistant",
+          "user",
+          "assistant"
+        ],
+        "toolCalls": [
+          {
+            "parameters": {}
+          },
+          {}
+        ],
+        "fixtureDispatches": [
+          {}
+        ],
+        "ref": "E2/reply"
+      }
+    ],
+    "capacity": "HTTP=400 code=invalid_request_error contextReason=True inputBytes=3599999 elapsedSeconds=5.36",
+    "protocolControl": {
+      "loopbackRequests": 8,
+      "remoteMissingPairHTTP": 400,
+      "remoteDuplicatePairHTTP": 400
+    },
+    "localCapacityControl": {
+      "estimationUnit": "serialized UTF-8 bytes + 16 per message + output tokens reserved",
+      "productionWindow": 1000000,
+      "productionOutputReserve": 2048,
+      "testOutputReserve": 200,
+      "exactAdmission": 1647,
+      "candidateRejected": 1646
+    }
+  },
+  "localAndDatabaseTests": {
+    "python": {
+      "tests": 30,
+      "seconds": 39.252,
+      "cases": [
+        "test_absolute_deadline",
+        "test_catalog_extent_uses_dispatched_arguments_and_receipt",
+        "test_exact_local_capacity",
+        "test_late_receipt_and_reply_source",
+        "test_malformed_batch",
+        "test_barrier_before_second_read",
+        "test_capacity_failure_after_bound_write_preserves_all_evidence",
+        "test_commit_failure_prevents_x",
+        "test_current_permission_cannot_expand_original_projection",
+        "test_duplicate_and_new_input_with_original_observations",
+        "test_full_budget_with_legal_identical_reads",
+        "test_incomplete_saved_x_has_no_dispatch",
+        "test_missing_admitted_checkpoint_cannot_get_new_budget",
+        "test_missing_upstream_value_skips_only_dependent_call",
+        "test_model_node_never_rereads_checkpoint_or_prefetches_business",
+        "test_model_timeout_keeps_only_complete_evidence",
+        "test_policy_and_budget",
+        "test_serial_batch_and_delivery_replay",
+        "test_timed_out_write_later_confirmed_once",
+        "test_tool_limit_before_model_limit_seals_remaining_batch",
+        "test_unverified_read",
+        "test_work_timeout_and_step_limit",
+        "test_original_task_only",
+        "test_discovery_matches_the_signed_schema_digest_and_hides_internal_tools",
+        "test_duplicate_json_object_keys_are_rejected",
+        "test_external_schema_references_are_rejected",
+        "test_signed_inventory_accepts_implicit_2020_and_explicit_draft7",
+        "test_evidence_and_conflicts",
+        "test_hard_restart",
+        "test_single_owner"
+      ]
+    },
+    "java": {
+      "AssistantAccessTest": {
+        "tests": 1,
+        "failures": 0,
+        "errors": 0,
+        "skipped": 0
+      },
+      "AssistantSessionMysqlTest": {
+        "tests": 2,
+        "failures": 0,
+        "errors": 0,
+        "skipped": 0
+      }
+    },
+    "frontendContracts": 62,
+    "fixtureCrashExit": 71,
+    "receiverAttemptsAfterTwoExits": [
+      "C7",
+      "C7",
+      "C8"
+    ],
+    "distinctFixtureEffects": 2
+  }
+}
