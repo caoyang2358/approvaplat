@@ -223,7 +223,7 @@ async function verify(employees, sample, admin, round) {
         page.waitForURL((url) => url.pathname != '/login'),
         page.locator('button.login-button').click(),
       ])
-      await page.getByRole('button', { name: '打开会话' }).click()
+      await page.getByRole('navigation', { name: '快捷入口' }).getByRole('link', { name: '审批助手' }).click()
       await Promise.all([
         page.waitForResponse(
           (r) => r.request().method() === 'POST' && r.url().endsWith('/assistant/sessions')
@@ -251,7 +251,6 @@ async function verify(employees, sample, admin, round) {
         await expect(item).toContainText('合成差旅报销', { timeout: 185000 })
       }
       await page.reload()
-      await page.getByRole('button', { name: '打开会话' }).click()
       await expect(page.locator('.conversation li')).toHaveCount(2)
       await expect(page.locator('.conversation li').last()).toContainText('合成差旅报销')
       const observed = readTrace().slice(previousReads)
@@ -261,7 +260,7 @@ async function verify(employees, sample, admin, round) {
       )
       evidence.push({
         uiReadTrace: observed,
-        uiResults: await page.locator('.conversation li p:last-child').allTextContents(),
+        uiResults: await page.locator('.conversation .assistant-message p').allTextContents(),
       })
       const snap = head(uiSession)
       assert.equal(snap.threadId, uiSession)
@@ -299,7 +298,6 @@ async function verify(employees, sample, admin, round) {
         await expect(page.getByRole('status').filter({ hasText: '发送确认尚未收到' })).toBeVisible()
         await page.unroute('**/messages', dropReply)
         await page.reload()
-        await page.getByRole('button', { name: '打开会话' }).click()
         const line = page.locator('.conversation li').nth(2).locator('p').last()
         await expect(line).toContainText(/申请|报销/, { timeout: 185000 })
         await box.fill(question)

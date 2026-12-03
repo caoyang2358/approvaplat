@@ -81,6 +81,11 @@ public class AssistantWeb {
     @GetMapping("/assistant/sessions")
     public List<String> sessions() { return access.sessions(SecurityUtils.getUserId()); }
 
+    @GetMapping("/assistant/conversations")
+    public Map<String,Object> conversations() {
+        return access.conversationOverview(SecurityUtils.getUserId());
+    }
+
     @GetMapping("/assistant/sessions/{sessionId}/messages")
     public List<Map<String,Object>> history(@PathVariable UUID sessionId) {
         return access.history(SecurityUtils.getUserId(),sessionId.toString());

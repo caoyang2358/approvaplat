@@ -84,6 +84,18 @@ export const constantRoutes = [
     ]
   },
   {
+    path: '/assistant',
+    component: Layout,
+    children: [
+      {
+        path: '',
+        component: () => import('@/views/AssistantConversation.vue'),
+        name: 'AssistantConversation',
+        meta: { title: '审批助手', icon: 'message', noCache: true }
+      }
+    ]
+  },
+  {
     path: '/lock',
     component: () => import('@/views/lock'),
     hidden: true,

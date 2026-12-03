@@ -61,6 +61,15 @@ class AssistantSessionMysqlTest {
             assertThat(access.admit(second,null)).isFalse();
             assertThat(access.admit(second,first.eventId())).isTrue();
             assertThat(access.history(owner,session).get(0)).containsEntry("reply","合成原答复");
+            var overview = access.conversationOverview(owner);
+            assertThat(overview).containsEntry("chatEnabled", true);
+            assertThat(overview.get("sessions").toString()).contains(session, "合成原文一");
+            org.springframework.test.util.ReflectionTestUtils.setField(access,"modelEmployees",java.util.List.of());
+            var restricted = access.conversationOverview(owner);
+            assertThat(restricted).containsEntry("chatEnabled", false);
+            assertThat(restricted.get("sessions").toString()).contains(session).doesNotContain("合成原文一");
+            db.update("UPDATE wf_assistant_session SET revoked_at=CURRENT_TIMESTAMP(6) WHERE session_id=?", session);
+            assertThat(access.conversationOverview(owner).get("sessions")).isEqualTo(java.util.List.of());
             assertThatThrownBy(()->access.history(owner+1,session)).isInstanceOf(org.springframework.web.server.ResponseStatusException.class);
             verify(tokens,never()).createToken(any());
             status.setRollbackOnly();

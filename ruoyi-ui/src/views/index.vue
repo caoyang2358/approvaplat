@@ -17,8 +17,6 @@
       </router-link>
     </section>
 
-    <AssistantConversation />
-
     <section class="quick-section" aria-labelledby="quick-title">
       <header class="section-heading">
         <p>ApprovaPlat</p>
@@ -26,6 +24,11 @@
       </header>
 
       <nav class="quick-grid" aria-label="快捷入口">
+        <router-link class="quick-link" to="/assistant">
+          <span class="quick-icon quick-icon--teal"><svg-icon icon-class="message" /></span>
+          <span class="quick-label">审批助手</span>
+          <el-icon><ArrowRight /></el-icon>
+        </router-link>
         <router-link class="quick-link" to="/user/profile">
           <span class="quick-icon quick-icon--teal"><svg-icon icon-class="user" /></span>
           <span class="quick-label">个人中心</span>
@@ -61,7 +64,6 @@
 </template>
 
 <script setup name="Index">
-import AssistantConversation from './AssistantConversation.vue'
 import useUserStore from '@/store/modules/user'
 
 // 当前登录用户由后端 getInfo 接口加载，用于首页身份回显与权限入口控制。

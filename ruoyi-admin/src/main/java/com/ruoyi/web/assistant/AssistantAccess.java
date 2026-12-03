@@ -187,6 +187,20 @@ public class AssistantAccess {
                 String.class,owner);
     }
 
+    Map<String,Object> conversationOverview(long owner) {
+        if (permissions.loadIdentity(owner) == null) throw denied();
+        boolean allowed = maySend(owner);
+        var conversations = db.queryForList("""
+                SELECT s.session_id AS sessionId, s.created_at AS createdAt,
+                       CASE WHEN ? THEN LEFT(e.input_text, 48) END AS title
+                FROM wf_assistant_session s
+                LEFT JOIN wf_assistant_event e ON e.session_id=s.session_id AND e.session_seq=1
+                WHERE s.owner_id=? AND s.revoked_at IS NULL
+                ORDER BY s.created_at DESC, s.session_id
+                """, allowed, owner);
+        return Map.of("chatEnabled", allowed, "sessions", conversations);
+    }
+
     @Transactional
     public boolean admit(Delivery d,String previousEvent) {
         var event=db.queryForMap("SELECT session_seq,admitted_at FROM wf_assistant_event WHERE event_id=? AND session_id=? AND event_kind=? AND closed_at IS NULL FOR UPDATE",
