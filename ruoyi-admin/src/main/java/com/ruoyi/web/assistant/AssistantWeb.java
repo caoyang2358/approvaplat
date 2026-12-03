@@ -78,6 +78,67 @@ public class AssistantWeb {
     @PostMapping("/assistant/sessions")
     public Map<String,String> session() { return Map.of("sessionId",access.createSession(SecurityUtils.getUserId())); }
 
+    @GetMapping("/assistant/sessions")
+    public List<String> sessions() { return access.sessions(SecurityUtils.getUserId()); }
+
+    @GetMapping("/assistant/sessions/{sessionId}/messages")
+    public List<Map<String,Object>> history(@PathVariable UUID sessionId) {
+        return access.history(SecurityUtils.getUserId(),sessionId.toString());
+    }
+
+    public record TextInput(UUID inputId,String content) {
+        @com.fasterxml.jackson.annotation.JsonAnySetter
+        public void unknown(String field,Object ignored) {
+            throw new IllegalArgumentException("Text input accepts only inputId and content");
+        }
+    }
+    @PostMapping("/assistant/sessions/{sessionId}/messages")
+    public AssistantAccess.Delivery text(@PathVariable UUID sessionId,@RequestBody TextInput input) {
+        if (input.inputId()==null || input.content()==null || input.content().isBlank() || input.content().length()>16_384)
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+        return access.assign(SecurityUtils.getLoginUser(),sessionId.toString(),input.inputId().toString(),input.content());
+    }
+
+    private final java.util.Set<String> delivering = java.util.concurrent.ConcurrentHashMap.newKeySet();
+
+    private final java.util.concurrent.ScheduledExecutorService redelivery =
+            java.util.concurrent.Executors.newSingleThreadScheduledExecutor(task -> {
+                var thread = new Thread(task,"assistant-event-redelivery");
+                thread.setDaemon(true);
+                return thread;
+            });
+
+    @org.springframework.context.event.EventListener(org.springframework.boot.context.event.ApplicationReadyEvent.class)
+    void startRedelivery() {
+        redelivery.scheduleWithFixedDelay(() -> {
+            try { dispatchPending(); }
+            catch (RuntimeException failure) { log.warn("assistant event dispatch unavailable: {}",failure.getClass().getSimpleName()); }
+        },0,2,java.util.concurrent.TimeUnit.SECONDS);
+    }
+
+    @jakarta.annotation.PreDestroy
+    void stopRedelivery() { redelivery.shutdownNow(); }
+
+    void dispatchPending() {
+        for (var event: access.pendingText()) {
+            if (!delivering.add(event.eventId())) continue;
+            try {
+                if (!access.startDelivery(event)) {
+                    delivering.remove(event.eventId());
+                    continue;
+                }
+                var req=HttpRequest.newBuilder(receiver).timeout(Duration.ofSeconds(5))
+                        .header("Content-Type","application/json").header("X-Approva-Service-Key",key)
+                        .POST(HttpRequest.BodyPublishers.ofByteArray(json.writeValueAsBytes(event))).build();
+                http.sendAsync(req,HttpResponse.BodyHandlers.discarding())
+                        .whenComplete((reply,error)->delivering.remove(event.eventId()));
+            } catch (RuntimeException failure) {
+                delivering.remove(event.eventId());
+                throw failure;
+            }
+        }
+    }
+
     /** Keep assistant boundary failures as HTTP statuses instead of the platform's AjaxResult envelope. */
     @ExceptionHandler(ResponseStatusException.class)
     ResponseEntity<Void> assistantStatus(ResponseStatusException failure) {
@@ -122,7 +183,27 @@ public class AssistantWeb {
         return ctx;
     }
     @PostMapping("/internal/assistant/context")
-    public Map<String,Object> context(HttpServletRequest req,@RequestBody Reference ref) { return bound(req,ref).view(); }
+    public Map<String,Object> context(HttpServletRequest req,@RequestBody Reference ref) { return access.context(bound(req,ref)); }
+
+    public record Result(String eventId,String sessionId,String resultRef,String content) {}
+    public record Admission(String eventId,String sessionId,String previousEvent) {}
+    @PostMapping("/internal/assistant/admit")
+    public Map<String,Boolean> admit(HttpServletRequest req,@RequestBody Admission input) {
+        var ctx=bound(req,new Reference(input.eventId(),input.sessionId()));
+        if (!ctx.historyAllowed()) throw AssistantAccess.denied();
+        return Map.of("first",access.admit(ctx.delivery(),input.previousEvent()));
+    }
+    @PostMapping("/internal/assistant/receipt")
+    public Map<String,Boolean> receipt(HttpServletRequest req,@RequestBody Reference ref) {
+        return Map.of("received",access.received(bound(req,ref).delivery()));
+    }
+
+    @PostMapping("/internal/assistant/result")
+    public Map<String,String> result(HttpServletRequest req,@RequestBody Result result) {
+        var ctx=bound(req,new Reference(result.eventId(),result.sessionId()));
+        access.acceptResult(ctx.delivery(),result.resultRef(),result.content());
+        return Map.of("resultRef",result.resultRef());
+    }
 
     @PostMapping("/internal/assistant/finish")
     public Map<String,Boolean> finish(HttpServletRequest req,@RequestBody Reference ref) {

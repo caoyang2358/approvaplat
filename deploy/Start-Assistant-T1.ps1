@@ -4,7 +4,10 @@ param(
     [string]$ExpectedServerUuid = '1e14f985-e282-11f1-8c03-ee176c713462',
     [int]$WebPort = 11024,
     [int]$JavaPort = 18443,
-    [int]$AssistantPort = 18444
+    [int]$AssistantPort = 18444,
+    [switch]$Conversation,
+    [switch]$AllowSyntheticModel,
+    [ValidateSet('java','assistant')][string]$RestartComponent
 )
 
 $ErrorActionPreference = 'Stop'
@@ -79,8 +82,27 @@ function Stop-StartedProcesses {
     }
 }
 
-if (Test-Path -LiteralPath $statePath) { throw 'T1 services are already recorded. Stop them before starting another run.' }
-foreach ($port in @($WebPort, $JavaPort, $AssistantPort)) {
+$ports = @($WebPort,$JavaPort,$AssistantPort)
+if ($RestartComponent) {
+    $previous = Get-Content -LiteralPath $statePath -Raw | ConvertFrom-Json
+    $env:WORKFLOW_VERIFICATION_STATE_PATH = $previous.stateFile
+    $owners = @($previous.processes | Where-Object name -eq $RestartComponent)
+    if ($owners.Count -ne 1) { throw 'Cannot establish the current service owner.' }
+    $record = $owners[0]
+    $owner = Get-Process -Id $record.id -ErrorAction SilentlyContinue
+    if ($owner) {
+        if ($owner.StartTime.ToUniversalTime().Ticks.ToString() -cne $record.started -or
+            [IO.Path]::GetFullPath($owner.Path) -cne $record.executable) { throw 'Service owner changed.' }
+        Stop-Process -Id $owner.Id -ErrorAction Stop
+        $owner.WaitForExit(15000) | Out-Null
+        if (!$owner.HasExited) { throw 'Previous service has not exited.' }
+    }
+    $WebPort=$previous.webPort
+    $JavaPort=$previous.javaPort
+    $AssistantPort=$previous.assistantPort
+    $ports = @(if ($RestartComponent -eq 'java') { $JavaPort } else { $AssistantPort })
+} elseif (Test-Path -LiteralPath $statePath) { throw 'Services are already recorded. Stop them before starting another run.' }
+foreach ($port in $ports) {
     if (Get-NetTCPConnection -State Listen -LocalPort $port -ErrorAction SilentlyContinue) {
         throw "Port $port is already in use. Select another loopback port for this T1 run."
     }
@@ -118,6 +140,22 @@ try {
         Get-Content -LiteralPath (Join-Path $root 'sql/flowable/business/8.0.6__assistant_access.sql') -Raw |
             docker compose exec -T mysql sh -lc 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysql -uroot "$MYSQL_DATABASE"'
         if ($LASTEXITCODE -ne 0) { throw 'The one-time assistant access migration failed.' }
+    }
+    $columns = Invoke-ContainerSql "SELECT COUNT(*) FROM information_schema.columns WHERE table_schema=DATABASE() AND table_name='wf_assistant_event' AND column_name IN ('session_seq','input_text','first_dispatch','result_ref','result_text')"
+    if ($columns -eq '0') {
+        Get-Content -LiteralPath (Join-Path $root 'sql/flowable/business/8.0.7__assistant_conversation.sql') -Raw |
+            docker compose exec -T mysql sh -lc 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysql -uroot "$MYSQL_DATABASE"'
+        if ($LASTEXITCODE -ne 0) { throw 'Conversation migration failed.' }
+    } elseif ($columns -ne '5') { throw 'Conversation migration is incomplete.' }
+    $admission = Invoke-ContainerSql "SELECT COUNT(*) FROM information_schema.columns WHERE table_schema=DATABASE() AND table_name='wf_assistant_event' AND column_name='admitted_at'"
+    $revocation = Invoke-ContainerSql "SELECT COUNT(*) FROM information_schema.columns WHERE table_schema=DATABASE() AND table_name='wf_assistant_session' AND column_name='revoked_at'"
+    $admissionMigration = Get-Content -LiteralPath (Join-Path $root 'sql/flowable/business/8.0.8__assistant_admission.sql')
+    foreach ($line in $admissionMigration) {
+        if (!(($admission -eq '0' -and $line.StartsWith('ALTER TABLE wf_assistant_event ')) -or
+              ($revocation -eq '0' -and $line.StartsWith('ALTER TABLE wf_assistant_session ')))) { continue }
+        $line |
+            docker compose exec -T mysql sh -lc 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysql -uroot "$MYSQL_DATABASE"'
+        if ($LASTEXITCODE -ne 0) { throw 'Admission migration failed.' }
     }
 
     $tlsDirectory = Join-Path $localRoot 'tls'
@@ -159,7 +197,7 @@ try {
         ASSISTANT_RECEIVER_CA_FILE = $ca
         ASSISTANT_JAVA_SERVICE_KEY = $tls.javaServiceKey
         ASSISTANT_DELIVERY_SERVICE_KEY = $tls.deliveryServiceKey
-        ASSISTANT_HISTORY_ALLOWED = 'false'
+        ASSISTANT_HISTORY_ALLOWED = ($Conversation -and $AllowSyntheticModel).ToString().ToLowerInvariant()
         SPRING_DATA_REDIS_HOST = '127.0.0.1'
         SPRING_DATA_REDIS_PORT = '6379'
         SPRING_DATA_REDIS_DATABASE = '0'
@@ -188,13 +226,23 @@ try {
         BACKEND_CA_FILE = $ca
     }
 
-    $assistant = Start-OwnedProcess 'assistant' $python @('-m', 'assistant.tests.run_t1_server') $pythonEnvironment $root
+    $serverModule = if ($Conversation) { 'assistant.server' } else { 'assistant.tests.run_t1_server' }
+    if ($Conversation -and $env:ASSISTANT_T2_GATE_DIR) { $serverModule = 'assistant.tests.run_t2_server' }
+    if (!$RestartComponent -or $RestartComponent -eq 'assistant') {
+    $assistant = Start-OwnedProcess 'assistant' $python @('-m', $serverModule) $pythonEnvironment $root
     Wait-Url 'Python HTTPS event receiver' "https://127.0.0.1:$AssistantPort/health" $assistant
+    }
+    if (!$RestartComponent -or $RestartComponent -eq 'java') {
     $backend = Start-OwnedProcess 'java' $java @('-Xms256m', '-Xmx1536m', '-jar', ('"{0}"' -f $launchJar)) $javaEnvironment $root
     Wait-Url 'Java HTTPS application' "https://127.0.0.1:$JavaPort/captchaImage" $backend 150
+    }
+    if (!$RestartComponent) {
     $frontend = Start-OwnedProcess 'web-proxy' $node @(('"{0}"' -f (Join-Path $PSScriptRoot 'serve-local.mjs'))) $webEnvironment $root
     Wait-Url 'web application proxy' "http://127.0.0.1:$WebPort/" $frontend
+    }
 
+    $owners = @($started)
+    if ($RestartComponent) { $owners += @($previous.processes | Where-Object name -ne $RestartComponent) }
     $state = [ordered]@{
         stateFile = $stateFile
         expectedServerUuid = $ExpectedServerUuid
@@ -204,7 +252,7 @@ try {
         jar = [IO.Path]::GetFullPath($jar)
         jarSha256 = $jarHash
         tlsDirectory = [IO.Path]::GetFullPath($tlsDirectory)
-        processes = @($started)
+        processes = $owners
         startedAt = [DateTimeOffset]::Now.ToString('o')
     }
     $state | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $statePath -Encoding utf8
@@ -212,7 +260,7 @@ try {
     Write-Host "Run deploy/Verify-Assistant-T1.ps1. Database, test employees and deployments remain in place."
 } catch {
     Stop-StartedProcesses
-    if ($stateFile -and (Test-Path -LiteralPath $stateFile)) {
+    if (!$RestartComponent -and $stateFile -and (Test-Path -LiteralPath $stateFile)) {
         try { & $workflowScript -Action Cleanup -StateFile $stateFile | Out-Null }
         catch { Write-Warning 'The T1 database registration remains open for a cleanup retry.' }
     }

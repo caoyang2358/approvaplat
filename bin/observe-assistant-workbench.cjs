@@ -4,12 +4,13 @@ const { createRequire } = require('node:module')
 const { resolve } = require('node:path')
 const fromUi = createRequire(resolve(__dirname, '../ruoyi-ui/package.json'))
 const { chromium, expect } = fromUi('@playwright/test')
-const baseURL = 'http://127.0.0.1:1024'
+const baseURL = process.env.WORKFLOW_E2E_BASE_URL || 'http://127.0.0.1:1024'
 const api = '/prod-api'
 const list = '/workflow/process/list'
 const form = '/workflow/process/getProcessForm'
-const expenseKey = 't0_261202_expense'
-const manualKey = 't0_261202_select'
+const samplePrefix = process.env.ASSISTANT_SAMPLE_PREFIX || 't0_261202'
+const expenseKey = samplePrefix + '_expense'
+const manualKey = samplePrefix + '_select'
 const interactive = process.argv.includes('--interactive-login')
 
 async function withResponse(page, path, action) {
@@ -106,11 +107,21 @@ async function observe(browser, label, deniedTarget) {
         version: row.version, selectionFields: slots.length })
     }
     for (const suffix of ['travel', 'equipment', 'select']) {
-      const row = deployments.find(d => d.key === 't0_261202_' + suffix)
+      const row = deployments.find(d => d.key === samplePrefix + '_' + suffix)
       assert.ok(row, 'missing sample ' + suffix)
       assert.equal(row.selectionFields, row.key === manualKey ? 1 : 0)
     }
     const expense = deployments.find(d => d.key === expenseKey)
+    let selected
+    if (expense && process.env.ASSISTANT_SAMPLE_PREFIX) {
+      await withResponse(page,list,()=>page.goto('/office/create'))
+      const row=page.locator('.workflow-process-list .el-table__body-wrapper tbody tr')
+        .filter({hasText:'合成差旅报销'})
+      const clicked=await withResponse(page,form,()=>row.getByRole('button').first().click())
+      assert.equal(clicked.data.definitionId,expense.definitionId)
+      assert.equal(clicked.data.deploymentId,expense.deploymentId)
+      selected={type:'process_selected',definitionId:clicked.data.definitionId,deploymentId:clicked.data.deploymentId}
+    }
     let denial
     if (label === 'A') assert.equal(expense?.selectionFields, 0)
     else {
@@ -123,7 +134,7 @@ async function observe(browser, label, deniedTarget) {
     }
     assert.equal(counts.workflowWrite, 0)
     return { employee: label, roles: info.roles.sort(), uiPages: catalog.pages, smallPages: paged.pages,
-      deployments, denial, counts }
+      deployments, denial, counts, selected }
   } finally {
     try {
       if (loggedIn) assert.equal((await originalRequest(page, '/logout', 'POST')).code, 200)

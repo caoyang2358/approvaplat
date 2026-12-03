@@ -43,6 +43,7 @@ assistant:
   receiver: ${ASSISTANT_RECEIVER:https://127.0.0.1:18444/internal/assistant/events}
   receiver-ca-file: ${ASSISTANT_RECEIVER_CA_FILE:}
   history-allowed: ${ASSISTANT_HISTORY_ALLOWED:false}
+  model-employees: ${ASSISTANT_MODEL_EMPLOYEES:}
 
 # 默认环境只启用基础健康端点；生产 Prometheus 和分组探针由受控部署覆盖配置开启。
 management:

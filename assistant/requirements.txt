@@ -5,3 +5,7 @@ jsonschema==4.26.0
 rfc8785==0.1.4
 uvicorn==0.55.0
 cryptography==51.0.0
+langgraph==1.0.5
+langgraph-checkpoint-sqlite==3.0.1
+aiosqlite==0.21.0
+openai==3.60.0

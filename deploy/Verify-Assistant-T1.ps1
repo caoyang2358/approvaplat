@@ -1,6 +1,6 @@
 #requires -Version 7.4
 [CmdletBinding()]
-param()
+param([switch]$Conversation, [PSCredential]$BrowserCredential)
 
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
@@ -12,6 +12,7 @@ $environmentNames = @(
     'WORKFLOW_VERIFICATION_STATE_PATH', 'WORKFLOW_MYSQL_TEST_URL',
     'WORKFLOW_MYSQL_TEST_USERNAME', 'WORKFLOW_MYSQL_TEST_PASSWORD',
     'WORKFLOW_DEVELOPMENT_TEST_OPT_IN', 'WORKFLOW_E2E_BASE_URL',
+    'WORKFLOW_E2E_USERNAME','WORKFLOW_E2E_PASSWORD',
     'WORKFLOW_REDIS_TEST_HOST', 'WORKFLOW_REDIS_TEST_PORT',
     'WORKFLOW_REDIS_TEST_PASSWORD', 'WORKFLOW_E2E_REDIS_PORT',
     'PLAYWRIGHT_CHANNEL', 'T1_JAR_SHA256',
@@ -65,7 +66,14 @@ function Test-CaptchaValue([string]$Expected) {
 try {
     Set-ApprovedDatabaseEnvironment
 
-    foreach ($label in @('A', 'B')) {
+    if ($Conversation) {
+        if ($BrowserCredential) {
+            $env:WORKFLOW_E2E_USERNAME = $BrowserCredential.UserName
+            $env:WORKFLOW_E2E_PASSWORD = $BrowserCredential.GetNetworkCredential().Password
+        }
+        if (!$env:WORKFLOW_E2E_USERNAME -or !$env:WORKFLOW_E2E_PASSWORD) { throw 'T2 fixture provisioning requires the approved browser administrator credential.' }
+    }
+    foreach ($label in $(if (!$Conversation) { 'A','B' })) {
         $credentialPath = Join-Path $root ".local/t0-$label.credential.xml"
         $credential = Import-Clixml -LiteralPath $credentialPath
         if (-not ($credential -is [PSCredential])) { throw "T0 employee $label credential is unavailable." }
@@ -74,11 +82,11 @@ try {
             $credential.GetNetworkCredential().Password, 'Process')
         Remove-Variable credential
     }
-    if ($env:T0_A_USER -eq $env:T0_B_USER) { throw 'T0 employee credentials must identify two employees.' }
+    if (!$Conversation -and $env:T0_A_USER -eq $env:T0_B_USER) { throw 'T0 employee credentials must identify two employees.' }
 
     if (-not (Test-Path -LiteralPath $serviceStatePath)) {
         Remove-Item Env:WORKFLOW_VERIFICATION_STATE_PATH -ErrorAction SilentlyContinue
-        & (Join-Path $PSScriptRoot 'Start-Assistant-T1.ps1')
+        & (Join-Path $PSScriptRoot 'Start-Assistant-T1.ps1') -Conversation:$Conversation
         $servicesStartedHere = $true
     }
     $serviceState = Get-Content -LiteralPath $serviceStatePath -Raw | ConvertFrom-Json
@@ -115,7 +123,7 @@ try {
 
     Push-Location $root
     try {
-        node bin/verify-assistant-t1.cjs
+        if ($Conversation) { node bin/verify-assistant-t2.mjs } else { node bin/verify-assistant-t1.cjs }
         if ($LASTEXITCODE -ne 0) { throw 'The real employee and MCP verification failed.' }
     } finally {
         Pop-Location

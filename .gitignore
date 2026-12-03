@@ -43,6 +43,7 @@ ruoyi-ui/playwright-report/
 *.local
 .env
 /.local/
+__pycache__/
 
 # Java and Maven build outputs
 **/target/

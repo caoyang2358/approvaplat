@@ -27,6 +27,7 @@ import com.ruoyi.framework.web.service.TokenService;
 public class AssistantAccess {
     private static final Logger log = LoggerFactory.getLogger(AssistantAccess.class);
     static final String TOOL = "list_startable_processes";
+    static final String TEXT = "employee_text";
     static final String CLIENT = "approvaplat-assistant";
     record Delivery(String eventId, String sessionId, String eventKind) {}
     record Access(LoginUser employee, Delivery delivery, boolean canList, String authRef, String fingerprint,
@@ -41,6 +42,12 @@ public class AssistantAccess {
     private final SysPermissionService permissions;
     private final String incoming;
     private final boolean historyPolicy;
+    @Value("${assistant.model-employees:}")
+    private List<Long> modelEmployees = List.of();
+
+    private boolean maySend(long owner) {
+        return historyPolicy && modelEmployees.contains(owner);
+    }
 
     AssistantAccess(JdbcTemplate db, TokenService tokens, SysPermissionService permissions,
             @Value("${assistant.client-key}") String incoming, @Value("${assistant.delivery-key}") String outgoing,
@@ -85,32 +92,42 @@ public class AssistantAccess {
 
     @Transactional
     public Delivery assign(LoginUser login, String session, String input) {
-        var owners = db.queryForList("SELECT owner_id FROM wf_assistant_session WHERE session_id=? FOR UPDATE", Long.class, session);
+        return assign(login,session,input,null);
+    }
+
+    @Transactional
+    public Delivery assign(LoginUser login, String session, String input, String text) {
+        String kind = text == null ? TOOL : TEXT;
+        var owners = db.queryForList("SELECT owner_id FROM wf_assistant_session WHERE session_id=? AND revoked_at IS NULL FOR UPDATE", Long.class, session);
         if (!owners.equals(List.of(login.getUserId()))) throw denied();
-        var previous = db.queryForList("SELECT event_id,login_ref FROM wf_assistant_event WHERE session_id=? AND input_id=?", session, input);
+        var previous = db.queryForList("SELECT event_id,login_ref,event_kind,input_text FROM wf_assistant_event WHERE session_id=? AND input_id=?", session, input);
         if (!previous.isEmpty()) {
             var row = previous.get(0);
             if (!login.getToken().equals(row.get("login_ref"))) throw denied();
-            return new Delivery((String)row.get("event_id"), session, "list_startable_processes");
+            if (!kind.equals(row.get("event_kind")) || !java.util.Objects.equals(text,row.get("input_text")))
+                throw new ResponseStatusException(HttpStatus.CONFLICT);
+            return new Delivery((String)row.get("event_id"), session, kind);
         }
         LoginUser current = permissions.loadIdentity(login.getUserId());
         if (current == null) throw denied();
         String event = IdUtils.randomUUID();
+        Long seq = text == null ? null : db.queryForObject(
+                "SELECT COALESCE(MAX(session_seq),0)+1 FROM wf_assistant_event WHERE session_id=?", Long.class,session);
         db.update("""
-                INSERT INTO wf_assistant_event(event_id,session_id,input_id,login_ref,event_kind,recipient,allow_list,expires_at)
-                VALUES(?,?,?,?,?,?,?,CURRENT_TIMESTAMP(6) + INTERVAL 180 SECOND)
-                """, event, session, input, login.getToken(), TOOL, CLIENT, mayList(current));
-        return new Delivery(event, session, TOOL);
+                INSERT INTO wf_assistant_event(event_id,session_id,input_id,login_ref,event_kind,recipient,allow_list,
+                    expires_at,session_seq,input_text) VALUES(?,?,?,?,?,?,?,CURRENT_TIMESTAMP(6) + INTERVAL 180 SECOND,?,?)
+                """, event, session, input, login.getToken(), kind, CLIENT, mayList(current),seq,text);
+        return new Delivery(event, session, kind);
     }
 
     public Access verify(String event, String session, boolean allowClosed) {
         var records = db.query("""
-                SELECT e.login_ref,s.owner_id,e.allow_list,e.closed_at FROM wf_assistant_event e
+                SELECT e.login_ref,s.owner_id,e.allow_list,e.closed_at,e.event_kind FROM wf_assistant_event e
                 JOIN wf_assistant_session s ON s.session_id=e.session_id
-                WHERE e.event_id=? AND s.session_id=? AND e.recipient=? AND e.event_kind=?
-                  AND CURRENT_TIMESTAMP(6)<e.expires_at
-                """, (rs,n) -> new Binding(rs.getString(1),rs.getLong(2),rs.getBoolean(3),rs.getTimestamp(4)!=null),
-                event,session,CLIENT,TOOL);
+                WHERE e.event_id=? AND s.session_id=? AND s.revoked_at IS NULL AND e.recipient=? AND e.event_kind IN (?,?)
+                  AND CURRENT_TIMESTAMP(6)<e.expires_at AND (e.event_kind=? OR e.first_dispatch IS NOT NULL)
+                """, (rs,n) -> new Binding(rs.getString(1),rs.getLong(2),rs.getBoolean(3),rs.getTimestamp(4)!=null,rs.getString(5)),
+                event,session,CLIENT,TOOL,TEXT,TOOL);
         if (records.size()!=1) {
             log.warn("assistant event lookup denied event={} session={} matches={}", event, session, records.size());
             throw denied();
@@ -134,9 +151,9 @@ public class AssistantAccess {
             throw denied();
         }
         boolean allowed=row.cap && mayList(current);
-        return new Access(current,new Delivery(event,session,TOOL),allowed,
+        return new Access(current,new Delivery(event,session,row.kind),allowed,
                 ref(String.join("|",Long.toString(row.owner),row.login,session,CLIENT,"approval-mcp")),
-                ref(allowed ? TOOL : ""),historyPolicy);
+                ref(allowed ? TOOL : ""),maySend(row.owner));
     }
 
     Access verifyFinish(String event, String session) {
@@ -148,7 +165,104 @@ public class AssistantAccess {
         if (matches == null || matches != 1) throw denied();
         return new Access(null,new Delivery(event,session,TOOL),false,"","",false);
     }
-    private record Binding(String login,long owner,boolean cap,boolean closed) {}
+    Access resultReference(String event, String session) {
+        var ids=db.queryForList("SELECT event_id FROM wf_assistant_event WHERE event_id=? AND session_id=? AND event_kind=? AND recipient=?",
+                String.class,event,session,TEXT,CLIENT);
+        if (ids.size()!=1) throw denied();
+        return new Access(null,new Delivery(event,session,TEXT),false,"","",false);
+    }
+
+    Map<String,Object> context(Access access) {
+        if (!TEXT.equals(access.delivery.eventKind)) return access.view();
+        var row=db.queryForMap("""
+                SELECT input_text AS content,UNIX_TIMESTAMP(first_dispatch) AS delivered,UNIX_TIMESTAMP(expires_at) AS expires
+                FROM wf_assistant_event WHERE event_id=? AND closed_at IS NULL
+                """,access.delivery.eventId);
+        row.putAll(access.view());
+        return row;
+    }
+
+    List<String> sessions(long owner) {
+        return db.queryForList("SELECT session_id FROM wf_assistant_session WHERE owner_id=? AND revoked_at IS NULL ORDER BY created_at DESC,session_id",
+                String.class,owner);
+    }
+
+    @Transactional
+    public boolean admit(Delivery d,String previousEvent) {
+        var event=db.queryForMap("SELECT session_seq,admitted_at FROM wf_assistant_event WHERE event_id=? AND session_id=? AND event_kind=? AND closed_at IS NULL FOR UPDATE",
+                d.eventId,d.sessionId,TEXT);
+        if (event.get("admitted_at")!=null) return false;
+        var prior=db.queryForList("""
+                SELECT event_id FROM wf_assistant_event WHERE session_id=? AND session_seq<? AND admitted_at IS NOT NULL
+                ORDER BY session_seq DESC LIMIT 1
+                """,String.class,d.sessionId,event.get("session_seq"));
+        if (!prior.equals(previousEvent==null ? List.of() : List.of(previousEvent))) return false;
+        return db.update("UPDATE wf_assistant_event SET admitted_at=CURRENT_TIMESTAMP(6) WHERE event_id=? AND admitted_at IS NULL",
+                d.eventId)==1;
+    }
+
+    List<Map<String,Object>> history(long owner,String session) {
+        if (!db.queryForList("SELECT owner_id FROM wf_assistant_session WHERE session_id=? AND revoked_at IS NULL",Long.class,session).equals(List.of(owner))
+                || permissions.loadIdentity(owner)==null) throw denied();
+        return db.queryForList("""
+                SELECT event_id AS eventId,input_id AS inputId,
+                    CASE WHEN ? THEN input_text END AS content,result_ref AS resultRef,
+                    CASE WHEN ? THEN result_text END AS reply,closed_at IS NOT NULL AS closed
+                FROM wf_assistant_event WHERE session_id=? AND event_kind=? ORDER BY session_seq
+                """,maySend(owner),maySend(owner),session,TEXT);
+    }
+
+    List<Delivery> pendingText() {
+        return db.query("""
+                SELECT e.event_id,e.session_id FROM wf_assistant_event e
+                WHERE e.event_kind=? AND e.closed_at IS NULL AND NOT EXISTS (
+                  SELECT 1 FROM wf_assistant_event p WHERE p.session_id=e.session_id AND p.closed_at IS NULL
+                    AND p.session_seq<e.session_seq) ORDER BY e.delivered_at
+                """,(rs,n)->new Delivery(rs.getString(1),rs.getString(2),TEXT),TEXT);
+    }
+
+    boolean startDelivery(Delivery d) {
+        db.update("""
+                UPDATE wf_assistant_event SET first_dispatch=CURRENT_TIMESTAMP(6),
+                  expires_at=CURRENT_TIMESTAMP(6) + INTERVAL 180 SECOND WHERE event_id=? AND first_dispatch IS NULL AND closed_at IS NULL
+                """,d.eventId);
+        try {
+            verify(d.eventId,d.sessionId,false);
+            return true;
+        } catch (ResponseStatusException unavailable) {
+            storeResult(d,d.eventId+"/reply",null);
+            return false;
+        }
+    }
+
+    @Transactional
+    public void acceptResult(Delivery d,String ref,String content) {
+        if (!(d.eventId+"/reply").equals(ref)) throw denied();
+        // Replays also work after a lost acknowledgement or expiration. A reference
+        // alone never releases the saved content to the service.
+        var current=db.queryForMap("SELECT result_ref FROM wf_assistant_event WHERE event_id=? AND session_id=? FOR UPDATE",
+                d.eventId,d.sessionId);
+        if (ref.equals(current.get("result_ref"))) return;
+        try {
+            if (!verify(d.eventId,d.sessionId,false).historyAllowed) content=null;
+        } catch (ResponseStatusException unavailable) { content=null; }
+        storeResult(d,ref,content);
+    }
+
+    private void storeResult(Delivery d,String ref,String content) {
+        db.update("""
+                UPDATE wf_assistant_event SET result_ref=?,result_text=?,closed_at=CURRENT_TIMESTAMP(6)
+                WHERE event_id=? AND session_id=? AND event_kind=? AND closed_at IS NULL
+                """,ref,content,d.eventId,d.sessionId,TEXT);
+    }
+
+    boolean received(Delivery d) {
+        return Boolean.TRUE.equals(db.queryForObject("""
+                SELECT closed_at IS NOT NULL AND result_ref=? FROM wf_assistant_event WHERE event_id=? AND session_id=?
+                """,Boolean.class,d.eventId+"/reply",d.eventId,d.sessionId));
+    }
+
+    private record Binding(String login,long owner,boolean cap,boolean closed,String kind) {}
     void finish(Delivery d) {
         db.update("UPDATE wf_assistant_event SET closed_at=CURRENT_TIMESTAMP(6) WHERE event_id=? AND session_id=? AND closed_at IS NULL",
                 d.eventId(),d.sessionId());

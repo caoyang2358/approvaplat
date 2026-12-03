@@ -35,8 +35,11 @@ public class AssistantPrivateSecurity {
                     String event=one(req,"X-Approva-Event-Ref"), session=one(req,"X-Approva-Session");
                     if (!ID.matcher(event).matches() || !ID.matcher(session).matches()) { res.setStatus(403); return; }
                     try {
-                        var ctx="/internal/assistant/finish".equals(req.getRequestURI())
-                                ? access.verifyFinish(event,session) : access.verify(event,session,false);
+                        var ctx=switch (req.getRequestURI()) {
+                            case "/internal/assistant/finish" -> access.verifyFinish(event,session);
+                            case "/internal/assistant/result", "/internal/assistant/receipt" -> access.resultReference(event,session);
+                            default -> access.verify(event,session,false);
+                        };
                         req.setAttribute(AssistantAccess.Access.class.getName(),ctx);
                     } catch (ResponseStatusException denied) { res.setStatus(denied.getStatusCode().value()); return; }
                     catch (RuntimeException unavailable) { res.setStatus(503); return; }
