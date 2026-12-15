@@ -210,7 +210,7 @@ public class WorkflowStartVariableValidator
         return validateSubmission(fieldSpecs, variables, existingValues, enforceRequired, enforceWritable);
     }
 
-    private WorkflowValidatedStartVariables validateSubmission(Map<String, FieldSpec> fieldSpecs,
+    WorkflowValidatedStartVariables validateSubmission(Map<String, FieldSpec> fieldSpecs,
             Map<String, Object> variables, Map<String, JsonNode> existingValues,
             boolean enforceRequired, boolean enforceWritable)
     {
@@ -369,7 +369,7 @@ public class WorkflowStartVariableValidator
      * @param fieldSpecs Map&lt;String, FieldSpec&gt;，按表单顺序累积的字段 schema
      * @return void，快照字段 schema 异常时抛出服务端数据异常
      */
-    private void collectFieldSpecs(JsonNode root, Map<String, FieldSpec> fieldSpecs)
+    void collectFieldSpecs(JsonNode root, Map<String, FieldSpec> fieldSpecs)
     {
         try
         {
@@ -920,6 +920,15 @@ public class WorkflowStartVariableValidator
         }
     }
 
+    /** 局部修改仍受整份草稿的字段数、嵌套节点数及总字节数上限约束。 */
+    void checkMergedDraft(Map<String, Object> merged)
+    {
+        if (merged.size() > MAX_VARIABLE_FIELDS) throw invalidVariable("草稿字段过多");
+        ValueBudget budget = new ValueBudget();
+        for (Object value : merged.values()) normalizeJsonValue(value, 1, budget);
+        assertSerializedSize(merged);
+    }
+
     /**
      * 使用 JSON 序列化结果校验整个客户端变量负载大小。
      *
@@ -1136,7 +1145,7 @@ public class WorkflowStartVariableValidator
      */
     private ServiceException invalidSnapshot(Throwable cause)
     {
-        ServiceException failure = new ServiceException("流程部署表单快照结构异常", HttpStatus.ERROR);
+        ServiceException failure = new ServiceException("流程部署表单快照结构异常", HttpStatus.ERROR).setSubCode("FORM_SNAPSHOT_INVALID");
         if (cause != null)
         {
             failure.initCause(cause);

@@ -22,6 +22,18 @@ class AssistantAccessTest {
             "INSERT INTO wf_assistant_session(session_id,owner_id) VALUES(?,?)";
 
     @Test
+    void detailNeedsBothPermissionsEvenForDraftWithoutFiles() {
+        var user = new LoginUser();
+        for (int bits = 0; bits < 4; bits++) {
+            var rights = new java.util.HashSet<String>();
+            if ((bits & 1) != 0) rights.add("workflow:process:draftQuery");
+            if ((bits & 2) != 0) rights.add("workflow:attachment:query");
+            user.setPermissions(rights);
+            assertThat(AssistantAccess.scope(user, "employee_text").contains("read_my_draft")).isEqualTo(bits == 3);
+        }
+    }
+
+    @Test
     void sessionIdCollisionRetriesWithoutReplacingTheExistingSession() {
         JdbcTemplate database = mock(JdbcTemplate.class);
         when(database.update(eq(INSERT), eq("5bd3d84e-9d9f-4dd9-8981-ff096da7a391"), eq(106L)))

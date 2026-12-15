@@ -403,6 +403,92 @@ class WorkflowProcessStartChainIntegrationTest
     }
 
     @Test
+    void assistantReadsAllDraftsInOneSnapshotIncludingReadOnlyRows()
+    {
+        var tools = engineInfrastructure.transactionalProxy(new AssistantDraftTools(queryService,
+                draftService, variableValidator, attachmentService, engineOperations, jdbcTemplate));
+        for (int i = 0; i < 201; i++) createDraft(VALID_VARIABLES);
+        jdbcTemplate.update("update wf_process_draft set update_time='2026-11-16 08:00:00.123'");
+        repositoryService.suspendProcessDefinitionById(definition.getId());
+        var result = tools.read("list_my_drafts", Map.of());
+        assertThat(result.get("total")).isEqualTo(201);
+        var rows = (List<?>) result.get("items");
+        assertThat(rows).extracting(row -> (String) ((Map<?,?>) row).get("draftId"))
+                .doesNotHaveDuplicates().isSortedAccordingTo(java.util.Comparator.reverseOrder());
+        assertThat(rows).allSatisfy(row -> assertThat(((Map<?,?>) row).get("editable")).isEqualTo(false));
+        Object time = ((Map<?,?>) rows.get(0)).get("updatedAt");
+        assertThat(tools.read("list_my_drafts", Map.of("updatedAfter", time, "updatedBefore", time)))
+                .isEqualTo(result);
+    }
+
+    @Test
+    void assistantChangesKeepTheOriginalAttachmentAndOnlyReturnReadableMetadata()
+    {
+        String file = insertTemporaryAttachment();
+        var draft = createDraft(Map.of("requester", "Alice", "evidence", List.of(file)));
+        var tools = engineInfrastructure.transactionalProxy(new AssistantDraftTools(queryService,
+                draftService, variableValidator, attachmentService, engineOperations, jdbcTemplate));
+        var id = draft.draftId();
+        var saved = engineOperations.writeAsCurrentUser(actor -> draftService.patchInTransaction(
+                actor, id, 1, Map.of("requester", "Bob"), false, null));
+        assertThat(saved).isEqualTo(2);
+        var detail = tools.read("read_my_draft", Map.of("draftId", id));
+        assertThat(detail.get("values")).isEqualTo(Map.of("requester", "Bob"));
+        var retained = attachmentMapper.selectById(file);
+        assertThat(retained.status()).isEqualTo(WorkflowAttachmentStatus.DRAFT);
+        assertThat(detail.get("attachments")).isEqualTo(List.of(
+                Map.of("fileRef", file, "name", retained.originalName(), "field", "evidence")));
+        assertThatThrownBy(() -> engineOperations.writeAsCurrentUser(actor ->
+                draftService.patchInTransaction(actor, id, 2, Map.of("evidence", List.of()), false, null)))
+                .hasMessageContaining("不可写");
+        assertThat(draftService.get(id).revisionNo()).isEqualTo(2);
+    }
+
+    @Test
+    @org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable(named = "WORKFLOW_MYSQL_TEST_URL", matches = ".+")
+    void assistantMysqlRollsBackDraftAndReservationWhenReceiptCannotBeFinished()
+    {
+        String url = System.getenv("WORKFLOW_MYSQL_TEST_URL");
+        WorkflowMysqlTargetGuard.verify(url);
+        var dataSource = new org.springframework.jdbc.datasource.DriverManagerDataSource(url,
+                System.getenv("WORKFLOW_MYSQL_TEST_USERNAME"), System.getenv("WORKFLOW_MYSQL_TEST_PASSWORD"));
+        var manager = new org.springframework.jdbc.datasource.DataSourceTransactionManager(dataSource);
+        var target = new WorkflowEngineOperations(new WorkflowAuthenticationContext(processEngine.getIdentityService(),
+                new WorkflowIdentityCodec()), new WorkflowExceptionTranslator(), identityResolver);
+        var factory = new org.springframework.aop.framework.ProxyFactory(target);
+        factory.setProxyTargetClass(true);
+        factory.addAdvice(new org.springframework.transaction.interceptor.TransactionInterceptor(manager,
+                new org.springframework.transaction.annotation.AnnotationTransactionAttributeSource()));
+        var mysqlEngine = (WorkflowEngineOperations) factory.getProxy();
+        var mapper = WorkflowH2SchemaMapperSupport.createSpringMapper(dataSource, "draft-receipt-mysql",
+                WfProcessDraftMapper.class, "mapper/flowable/WfProcessDraftMapper.xml");
+        var service = new WorkflowProcessDraftService(mysqlEngine, identityResolver, repositoryService, queryService,
+                startService, variableValidator, attachmentService, mapper, definitionLockMapper);
+        var key = UUID.randomUUID().toString();
+        String countDraft = "SELECT COUNT(*) FROM wf_process_draft WHERE business_key=?";
+        String countReceipt = "SELECT COUNT(*) FROM wf_assistant_write_receipt WHERE session_id=?";
+        // The deployment comes from the isolated engine. Both SQL writes run on the registered InnoDB database.
+        var failing = new JdbcTemplate(dataSource) {
+            @Override
+            public int update(String sql, Object... args) {
+                if (sql.startsWith("UPDATE wf_assistant_write_receipt")) {
+                    assertThat(queryForObject(countDraft, Integer.class, key)).isOne();
+                    assertThat(queryForObject(countReceipt, Integer.class, key)).isOne();
+                    throw new IllegalStateException("receipt fault");
+                }
+                return super.update(sql, args);
+            }
+        };
+        var tools = new AssistantDraftTools(queryService, service, variableValidator, attachmentService, mysqlEngine, failing);
+        var request = new AssistantDraftTools.Request(key, key, "create_draft", Map.of(
+                "requestKey", key, "definitionId", definition.getId(), "deploymentId", definition.getDeploymentId(),
+                "businessKey", key, "fields", VALID_VARIABLES));
+        assertThatThrownBy(() -> tools.write(request)).hasStackTraceContaining("receipt fault");
+        assertThat(failing.queryForObject(countDraft, Integer.class, key)).isZero();
+        assertThat(failing.queryForObject(countReceipt, Integer.class, key)).isZero();
+    }
+
+    @Test
     void draftAttachmentSaveReusesRetainedRowsRemovesOldAndSubmitsLateUploads()
     {
         String retained = insertTemporaryAttachment();

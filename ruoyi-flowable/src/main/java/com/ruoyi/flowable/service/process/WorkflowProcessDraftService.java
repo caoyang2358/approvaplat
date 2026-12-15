@@ -145,6 +145,11 @@ public class WorkflowProcessDraftService
      */
     public WorkflowProcessDraftView get(String draftId)
     {
+        return get(draftId, false);
+    }
+
+    WorkflowProcessDraftView get(String draftId, boolean forAssistant)
+    {
         String normalizedId = requireDraftId(draftId);
         return engineOperations.read(() ->
         {
@@ -156,6 +161,10 @@ public class WorkflowProcessDraftService
             {
                 throw notFound();
             }
+            // 过期稿仍可按冻结表单读取，助手在用它决定字段披露范围前校验原始正文。
+            if (forAssistant && !WorkflowProcessDraftChecksum.sha256(ownedDraft.formSnapshot())
+                    .equals(ownedDraft.formSnapshotSha256()))
+                throw dataError("草稿表单快照校验失败").setSubCode("FORM_SNAPSHOT_INVALID");
             return toView(ownedDraft, availability(actor, ownedDraft));
         });
     }
@@ -177,42 +186,89 @@ public class WorkflowProcessDraftService
         String businessKey = optionalText(request.businessKey(), 255);
         try
         {
-            return engineOperations.writeAsCurrentUser(actor ->
-            {
-                ProcessDefinition definition = requireDefinition(definitionId);
-                // 与部署删除统一先锁 ACT_RE_DEPLOYMENT，再读取部署快照并写入 wf_process_draft。
-                String deploymentId = lockDraftDeployment(definition);
-                var loaded = definitionQueryService.loadStartFormForPreviewInCurrentTransaction(actor, definition);
-                WorkflowProcessFormView form = loaded.form();
-                WorkflowValidatedStartVariables validated = variableValidator.validateForDraft(
-                        loaded.parseFormRoot(), request.variables());
-                Map<String, List<Long>> memberSelections = normalizeDraftSelections(
-                        form.startMultiInstanceAssignments(), request.multiInstanceUserIds());
-                String draftId = UUID.randomUUID().toString();
-                WfProcessDraft draft = new WfProcessDraft(draftId, Long.valueOf(actor.userId()),
-                        definition.getId(), definition.getKey(), definition.getVersion(),
-                        deploymentId, defaultText(definition.getName(), definition.getKey()),
-                        form.sourceType(), form.formId(), form.formKey(), form.nodeKey(),
-                        defaultText(form.formName(), definition.getName()),
-                        defaultText(form.nodeName(), ""), toLocal(form.snapshotTime()), form.content(),
-                        WorkflowProcessDraftChecksum.sha256(form),
-                        writeJson(form.startMultiInstanceAssignments()),
-                        writeJson(validated.variables()), writeJson(memberSelections),
-                        businessKey, WorkflowProcessDraftStatus.ACTIVE, 1L, null, null, null,
-                        null, null);
-                requireOne(draftMapper.insert(draft), "流程申请草稿写入失败");
-                // 先落草稿主行满足附件外键，再绑定首次保存前已经上传的 TEMP 附件；失败时同事务回滚。
-                attachmentService.reconcileDraftAttachments(actor.userId(), draftId,
-                        validated.attachmentIdsByField());
-                return toView(draft, form.startMultiInstanceAssignments(), validated.variables(), memberSelections, businessKey,
-                        draftMapper.selectWriteStamp(draftId), new Availability(true, true, null));
-            });
+            return engineOperations.writeAsCurrentUser(actor -> createInTransaction(actor,
+                    definitionId, businessKey, request, null));
         }
         catch (RuntimeException exception)
         {
             // 捕获范围位于事务代理之外，既覆盖回调异常，也覆盖代理提交阶段才暴露的并发失败。
             throw classifyWriteConcurrency(exception, CREATE_CONCURRENCY_CONFLICT_SUB_CODE);
         }
+    }
+
+    WorkflowProcessDraftView createInTransaction(WorkflowCurrentIdentity actor, String definitionId,
+            String businessKey, WorkflowProcessDraftCreateRequest request, String expectedDeployment)
+    {
+        ProcessDefinition definition = requireDefinition(definitionId);
+        // 与部署删除统一先锁 ACT_RE_DEPLOYMENT，再读取部署快照并写入 wf_process_draft。
+        String deploymentId = lockDraftDeployment(definition);
+        if (expectedDeployment != null && !deploymentId.equals(expectedDeployment))
+            throw conflict("定义与部署不匹配", "PROCESS_DEFINITION_RELATION_CONFLICT");
+        var loaded = definitionQueryService.loadStartFormForPreviewInCurrentTransaction(actor, definition);
+        WorkflowProcessFormView form = loaded.form();
+        WorkflowValidatedStartVariables validated = expectedDeployment == null
+                ? variableValidator.validateForDraft(loaded.parseFormRoot(), request.variables())
+                : new AssistantForm(form, variableValidator).validate(request.variables());
+        Map<String, List<Long>> memberSelections = normalizeDraftSelections(
+                form.startMultiInstanceAssignments(), request.multiInstanceUserIds());
+        String draftId = UUID.randomUUID().toString();
+        WfProcessDraft draft = new WfProcessDraft(draftId, Long.valueOf(actor.userId()),
+                definition.getId(), definition.getKey(), definition.getVersion(),
+                deploymentId, defaultText(definition.getName(), definition.getKey()),
+                form.sourceType(), form.formId(), form.formKey(), form.nodeKey(),
+                defaultText(form.formName(), definition.getName()),
+                defaultText(form.nodeName(), ""), toLocal(form.snapshotTime()), form.content(),
+                WorkflowProcessDraftChecksum.sha256(form),
+                writeJson(form.startMultiInstanceAssignments()),
+                writeJson(validated.variables()), writeJson(memberSelections),
+                businessKey, WorkflowProcessDraftStatus.ACTIVE, 1L, null, null, null,
+                null, null);
+        requireOne(draftMapper.insert(draft), "流程申请草稿写入失败");
+        // 先落草稿主行满足附件外键，再绑定首次保存前已经上传的 TEMP 附件；失败时同事务回滚。
+        if (expectedDeployment == null)
+            attachmentService.reconcileDraftAttachments(actor.userId(), draftId, validated.attachmentIdsByField());
+        return toView(draft, form.startMultiInstanceAssignments(), validated.variables(), memberSelections, businessKey,
+                draftMapper.selectWriteStamp(draftId), new Availability(true, true, null));
+    }
+
+    /** 助手只传本次变化。其余字段、人员和附件均来自锁内原稿。 */
+    long patchInTransaction(WorkflowCurrentIdentity actor, String id, long revision,
+            Map<String, Object> fields, boolean changeKey, String businessKey)
+    {
+        long owner = Long.parseLong(actor.userId());
+        var current = requireOwned(draftMapper.selectOwnedByIdForUpdate(id, owner));
+        if (current.draftStatus() == WorkflowProcessDraftStatus.DELETED) throw notFound();
+        requireActiveRevision(current, revision);
+        var loaded = definitionQueryService.loadDraftFormInCurrentTransaction(actor, current);
+        var form = new AssistantForm(loaded.form(), variableValidator);
+        var original = readMap(current.formValues());
+        var merged = new LinkedHashMap<>(original);
+        merged.putAll(form.validate(fields).variables());
+        variableValidator.checkMergedDraft(merged);
+        String key = changeKey ? optionalText(businessKey, 255) : current.businessKey();
+        if (merged.equals(original) && java.util.Objects.equals(key, current.businessKey())) return revision;
+        requireCas(draftMapper.updateActive(id, owner, revision, writeJson(merged),
+                current.multiInstanceUserIds(), key));
+        return revision + 1;
+    }
+
+    /** 摘要与范围判定共用同一读视图，不能跨 HTTP 页拼接。 */
+    List<WorkflowProcessDraftSummaryView> assistantSummaries(WorkflowProcessDraftQueryDto filter)
+    {
+        var actor = identityResolver.resolveCurrentIdentity();
+        long owner = Long.parseLong(actor.userId());
+        String name = escapeLike(optionalText(filter.processName(), 255));
+        var from = toLocal(filter.updatedAfter());
+        var until = toLocal(filter.updatedBefore());
+        requireDateRange(from, until);
+        long count = draftMapper.countOwnedActive(owner, name, from, until);
+        if (count == 0) return List.of();
+        if (count > Integer.MAX_VALUE) throw badRequest("查询范围过大").setSubCode("QUERY_TOO_BROAD");
+        var rows = draftMapper.selectOwnedActivePage(owner, name, from, until, 0, (int) count);
+        if (rows.size() != count) throw dataError("草稿列表不完整").setSubCode("RESULT_INCOMPLETE");
+        var reasons = definitionQueryService.draftUnavailableReasons(actor, rows);
+        return rows.stream().filter(row -> readAssignments(row.assignments()).isEmpty())
+                .map(row -> toSummary(row, reasons.get(row.draftId()))).toList();
     }
 
     /**
@@ -667,7 +723,7 @@ public class WorkflowProcessDraftService
         }
         catch (RuntimeException exception)
         {
-            throw dataError("流程申请草稿发起成员字段快照损坏");
+            throw dataError("流程申请草稿发起成员字段快照损坏").setSubCode("FORM_SNAPSHOT_INVALID");
         }
     }
 

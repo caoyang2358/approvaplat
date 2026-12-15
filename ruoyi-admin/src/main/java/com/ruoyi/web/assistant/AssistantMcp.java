@@ -18,6 +18,7 @@ import io.modelcontextprotocol.spec.McpSchema.*;
 import io.modelcontextprotocol.spec.McpStatelessServerTransport;
 import reactor.core.publisher.Mono;
 import com.ruoyi.common.exception.ServiceException;
+import com.ruoyi.flowable.service.process.AssistantDraftTools;
 
 @Configuration
 @ConditionalOnProperty(name="assistant.enabled", havingValue="true")
@@ -27,8 +28,8 @@ public class AssistantMcp {
 
     @Bean
     ServletRegistrationBean<HttpServletStatelessServerTransport> assistantTransport(ObjectMapper json,
-            StartableProcesses processes, AssistantAccess access) throws Exception {
-        var contract=ToolContract.load(json);
+            StartableProcesses processes, AssistantDraftTools drafts, AssistantAccess access) throws Exception {
+        var contracts=ToolContract.load(json);
         var servlet=HttpServletStatelessServerTransport.builder().messageEndpoint(PATH)
                 .contextExtractor(req -> McpTransportContext.create(Map.of(CONTEXT,req.getAttribute(CONTEXT)))).build();
         // Keep native initialize, notifications, error encoding, call dispatch and output validation.
@@ -46,7 +47,10 @@ public class AssistantMcp {
                             return Mono.just(new JSONRPCResponse("2.0",request.id(),null,
                                     new JSONRPCResponse.JSONRPCError(-32602,"Invalid catalog cursor",null)));
                         }
-                        var list=Map.of("tools",actor.canList() ? List.of(contract.advertised()) : List.of(),
+                        var contract=contracts.get(0);
+                        var visible=contracts.stream().filter(c -> actor.tools().contains(c.tool().name()))
+                                .map(ToolContract::advertised).toList();
+                        var list=Map.of("tools",visible,
                                 "_meta",Map.of(ToolContract.VERSION,contract.version(),
                                         ToolContract.REVISION,contract.revision()));
                         return Mono.just(new JSONRPCResponse("2.0",request.id(),list,null));
@@ -58,32 +62,51 @@ public class AssistantMcp {
                 });
             }
         };
-        McpServer.sync(transport).serverInfo("approvaplat","1").toolCall(contract.tool(),(ctx,call) -> {
+        var server=McpServer.sync(transport).serverInfo("approvaplat","1")
+                .jsonSchemaValidator(ToolContract.outputValidator(json));
+        for (var contract : contracts) server.toolCall(contract.tool(),(ctx,call) -> {
+            String name=contract.tool().name();
+            boolean writing=name.equals("create_draft") || name.equals("patch_draft");
             var checked=(AssistantAccess.Access)ctx.get(CONTEXT);
             var event=checked.delivery();
             var actor=access.verify(event.eventId(),event.sessionId(),false);
-            if (!actor.canList()) return result(StartableProcesses.error("PERMISSION_DENIED","当前无权查询可发起流程"));
+            if (!actor.tools().contains(name)) return result(StartableProcesses.error("PERMISSION_DENIED","当前无权执行该操作"));
             if (call.meta()==null || !Integer.valueOf(contract.version()).equals(call.meta().get(ToolContract.VERSION))
                     || !contract.digest().equals(call.meta().get(ToolContract.DIGEST))) {
                 throw new IllegalArgumentException("Contract changed; not dispatched");
+            }
+            if (!contract.valid(call.arguments())) {
+                String code=name.startsWith("list_") ? "INVALID_FILTER" : "INVALID_ARGUMENT";
+                return result(StartableProcesses.error(code,"请检查工具参数"));
             }
             var security=SecurityContextHolder.createEmptyContext();
             var employee=actor.employee();
             security.setAuthentication(new UsernamePasswordAuthenticationToken(employee,null,employee.getAuthorities()));
             SecurityContextHolder.setContext(security);
             try {
-                audit(actor,"dispatch/list_startable_processes");
-                return result(processes.query(call.arguments()));
+                audit(actor,"dispatch/"+name);
+                if (AssistantAccess.TOOL.equals(name)) return result(processes.query(call.arguments()));
+                if (writing) return result(drafts.write(new AssistantDraftTools.Request(
+                        event.sessionId(),event.eventId(),name,call.arguments())));
+                return result(drafts.read(name,call.arguments()));
             } catch (ServiceException failure) {
+                if (writing) throw failure; // Unknown commit outcome must never look like a business rejection.
+                if (!AssistantAccess.TOOL.equals(name)) {
+                    var rejection=AssistantDraftTools.rejection(name,failure);
+                    if (rejection!=null) return result(rejection);
+                }
                 String code=failure.getSubCode();
                 if ("QUERY_TOO_BROAD".equals(code)) return result(StartableProcesses.error(code,"范围过大，请增加筛选条件"));
-                if ("RESULT_INCOMPLETE".equals(code)) return result(StartableProcesses.error(code,"未能取得完整部署集合"));
+                if ("RESULT_INCOMPLETE".equals(code)) return result(StartableProcesses.error(code,"未能取得完整集合"));
                 if (Integer.valueOf(403).equals(failure.getCode())) return result(StartableProcesses.error("PERMISSION_DENIED","当前无权查询"));
-                return result(StartableProcesses.error("QUERY_UNAVAILABLE","当前无法核实流程目录"));
+                return result(StartableProcesses.error("QUERY_UNAVAILABLE","当前无法核实查询结果"));
             } catch (RuntimeException failure) {
-                return result(StartableProcesses.error("QUERY_UNAVAILABLE","当前无法核实流程目录"));
+                if (writing) throw failure;
+                LoggerFactory.getLogger(AssistantMcp.class).warn("assistant read {} failed: {}",name,failure.getClass().getSimpleName());
+                return result(StartableProcesses.error("QUERY_UNAVAILABLE","当前无法核实查询结果"));
             } finally { SecurityContextHolder.clearContext(); }
-        }).build();
+        });
+        server.build();
         return new ServletRegistrationBean<>(servlet,PATH);
     }
     private static CallToolResult result(Map<String,Object> payload) {
@@ -92,7 +115,9 @@ public class AssistantMcp {
     private static void audit(AssistantAccess.Access a,String method) {
         // Protocol input must never inject untrusted strings into audit logs.
         String operation=switch(method) {
-            case "initialize","notifications/initialized","tools/list","tools/call","dispatch/list_startable_processes" -> method;
+            case "initialize","notifications/initialized","tools/list","tools/call","dispatch/list_startable_processes",
+                    "dispatch/describe_start_form","dispatch/list_my_drafts","dispatch/read_my_draft",
+                    "dispatch/create_draft","dispatch/patch_draft" -> method;
             default -> "other";
         };
         LoggerFactory.getLogger(AssistantMcp.class).info("assistant event={} session={} employee={} method={}",

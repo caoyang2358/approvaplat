@@ -97,6 +97,17 @@ public class WorkflowAttachmentService
         this.objectMapper = JsonMapper.shared();
     }
 
+    /** 同一个人可读的其他草稿附件也不能作为本稿证据。 */
+    public String draftFileName(String id, String field, String draftId, String instanceId)
+    {
+        var file = requireReadableAttachment(id);
+        boolean linked = instanceId == null
+                ? file.status() == WorkflowAttachmentStatus.DRAFT && draftId.equals(file.draftId())
+                : file.status() == WorkflowAttachmentStatus.BOUND && instanceId.equals(file.processInstanceId());
+        if (!linked || !field.equals(file.fieldName())) throw forbidden();
+        return file.originalName();
+    }
+
     /**
      * 为当前认证用户写入临时附件，失败上传的文件由持久账本保证可恢复清理。
      *

@@ -1,23 +1,23 @@
 from __future__ import annotations
 
-import logging
-import secrets
 import asyncio
+import logging
 import os
-from pathlib import Path
+import secrets
 from contextlib import asynccontextmanager
+from pathlib import Path
 from typing import Any
 
 import httpx
 from fastapi import FastAPI, HTTPException, Request
 from pydantic import BaseModel, Field
 
+from .checkpoint import checkpoint_file
 from .client import ApprovalClient
 from .config import Settings
-from .registry import ToolRegistry
-from .checkpoint import checkpoint_file
 from .graph import Run, main_graph
 from .model import ModelAdapter
+from .registry import ToolRegistry
 from .session import advance
 
 settings = Settings.from_env()
@@ -91,11 +91,24 @@ async def process_text(d):
 
     async def discover():
         async with client.connected(d.eventId, d.sessionId) as (_, entries):
-            return [e for e in entries if e.name == "list_startable_processes" and e.access == "agent"]
+            return entries
 
     async def invoke(entry, args):
         async with client.transport(d.eventId, d.sessionId) as session:
             return await client.invoke(session, entry, args)
+
+    async def lookup(call, entry):
+        binding = call["writeBinding"]
+        result = await private_post(
+            d,
+            "write-receipt",
+            inputEventId=binding["inputEventId"],
+            tool=call["name"],
+            request=binding["request"],
+        )
+        if result:
+            client.check_result(entry, binding["request"], result)
+            return result
 
     async def deliver(ref, content):
         try:
@@ -136,6 +149,7 @@ async def process_text(d):
             invoke,
             deliver,
             app.state.model,
+            lookup=lookup,
         )
 
         async def admit(previous):

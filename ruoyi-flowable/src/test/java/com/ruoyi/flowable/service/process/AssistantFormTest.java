@@ -1,0 +1,77 @@
+package com.ruoyi.flowable.service.process;
+
+import java.time.Instant;
+import java.util.List;
+import java.util.Map;
+import org.junit.jupiter.api.Test;
+import com.ruoyi.flowable.domain.vo.WorkflowProcessFormView;
+import com.ruoyi.flowable.service.WorkflowFormTemplateValidator;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+class AssistantFormTest {
+    private final WorkflowStartVariableValidator validator =
+            new WorkflowStartVariableValidator(new WorkflowFormTemplateValidator());
+
+    private AssistantForm form(String fields) {
+        String content = "{\"fields\":[" + fields.replace("\"tag\":",
+                "\"layout\":\"colFormItem\",\"workflowHidden\":false,\"workflowReadable\":true,\"workflowWritable\":true,\"tag\":") + "]}";
+        return new AssistantForm(new WorkflowProcessFormView("a", "b", null, "TEMPLATE", 1L, "form",
+                "start", "申请", "开始", content, Instant.EPOCH, List.of()), validator);
+    }
+
+    @Test
+    void frozenPermissionsDefaultsAndActualValuesAreSeparate() {
+        var form = form("""
+                {"layout":"rowFormItem","workflowReadable":false,"workflowHidden":true,"workflowWritable":false,
+                 "children":[{"tag":"el-input","vModel":"secret","defaultValue":"hidden"}]},
+                {"layout":"rowFormItem","workflowReadable":true,"workflowHidden":false,"workflowWritable":false,
+                 "children":[{"tag":"el-input","vModel":"readonlyText","required":true}]},
+                {"tag":"el-switch","vModel":"flag","defaultValue":true},
+                {"tag":"el-input-number","vModel":"amount","min":0,"step":0.5,"precision":1,"defaultValue":99},
+                {"tag":"el-input","vModel":"disabledText","disabled":true,"required":true}
+                """);
+        var fields = form.describe();
+        assertThat(fields).extracting(f -> f.get("key")).containsExactly("readonlyText", "flag", "amount", "disabledText");
+        assertThat(fields.get(0)).containsEntry("required", false).containsEntry("writable", false);
+        assertThat(fields.get(3)).containsEntry("writable", false);
+        assertThat(fields.get(2).get("hints")).isEqualTo(Map.of("step", 0.5, "precision", 1, "defaultValue", 99));
+        var changes = Map.<String,Object>of("flag", false, "amount", 0);
+        assertThat(form.validate(changes).variables()).isEqualTo(changes);
+        assertThat(form.validate(Map.of()).variables()).isEmpty();
+        for (String key : List.of("secret", "readonlyText", "disabledText", "missing"))
+            assertThatThrownBy(() -> form.validate(Map.of(key, "value"))).hasMessageContaining("不可写");
+        assertThatThrownBy(() -> form.validate(Map.of("amount", -1))).isInstanceOf(com.ruoyi.common.exception.ServiceException.class);
+    }
+
+    @Test
+    void complexComponentShapesUseDeployedKeysAndOnlySafeHints() {
+        var form = form("""
+                {"tag":"el-select","vModel":"choice","options":[{"label":"a","value":"1"},{"label":"b","value":1}]},
+                {"tag":"el-cascader","vModel":"place","options":[{"value":"A","children":[{"value":0,"label":"B"}]}]},
+                {"tag":"el-radio-group","vModel":"single"},
+                {"tag":"el-checkbox-group","vModel":"multi"},
+                {"tag":"el-date-picker","vModel":"days","type":"daterange","value-format":"YYYY-MM-DD"},
+                {"tag":"el-time-picker","vModel":"clock","value-format":"HH:mm"},
+                {"tag":"el-slider","vModel":"range","range":true,"min":0,"max":10},
+                {"tag":"el-rate","vModel":"score","allow-half":true},
+                {"tag":"el-color-picker","vModel":"color","color-format":"rgb"},
+                {"tag":"tinymce","vModel":"rich"},
+                {"tag":"el-table","vModel":"rows","children":[{"tag":"el-table-column","label":"姓名"}],
+                 "defaultValue":[{"private":"不可见"}]},
+                {"tag":"el-upload","vModel":"files","accept":".pdf","limit":2,"defaultValue":["不可见"]},
+                {"tag":"el-button","label":"按钮"}
+                """);
+        var fields = form.describe();
+        assertThat(fields).extracting(f -> f.get("valueType")).containsExactly("SCALAR", "CASCADER", "SCALAR",
+                "SCALAR_LIST", "TEMPORAL_RANGE", "TEXT", "NUMBER_RANGE", "NUMBER", "TEXT", "TEXT",
+                "OBJECT_LIST", "UPLOAD_LIST");
+        assertThat(fields.get(5).get("hints")).isEqualTo(Map.of("pickerType", "time", "valueFormat", "HH:mm"));
+        assertThat(fields.get(7).get("hints")).isEqualTo(Map.of("step", 0.5));
+        assertThat(fields.get(10)).containsEntry("writable", false);
+        assertThat(fields.toString()).doesNotContain("不可见");
+        for (String key : List.of("rows", "files"))
+            assertThatThrownBy(() -> form.validate(Map.of(key, List.of()))).hasMessageContaining("不可写");
+    }
+}

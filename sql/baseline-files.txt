@@ -13,5 +13,6 @@ flowable/business/8.0.4__workflow_attachment_upload.sql
 flowable/business/8.0.6__assistant_access.sql
 flowable/business/8.0.7__assistant_conversation.sql
 flowable/business/8.0.8__assistant_admission.sql
+flowable/business/8.0.9__assistant_draft.sql
 flowable/menu/8.0.0__workflow_menu.sql
 integration/8.0.0__sms_oss.sql

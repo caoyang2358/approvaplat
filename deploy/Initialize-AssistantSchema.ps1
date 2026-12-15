@@ -30,3 +30,11 @@ foreach ($line in $admissionMigration) {
         docker compose exec -T mysql sh -lc 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysql -uroot "$MYSQL_DATABASE"'
     if ($LASTEXITCODE -ne 0) { throw 'Admission migration failed.' }
 }
+
+$scope = Invoke-ContainerSql "SELECT COUNT(*) FROM information_schema.columns WHERE table_schema=DATABASE() AND table_name='wf_assistant_event' AND column_name='tool_scope'"
+$receipts = Invoke-ContainerSql "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema=DATABASE() AND table_name='wf_assistant_write_receipt'"
+if ($scope -eq '0' -or $receipts -eq '0') {
+    $migration = Get-Content -LiteralPath (Join-Path $root 'sql/flowable/business/8.0.9__assistant_draft.sql')
+    if ($scope -eq '1') { $migration = $migration | Where-Object { !$_.StartsWith('ALTER TABLE ') } }
+    Invoke-ContainerSql ($migration -join "`n") | Out-Null
+}

@@ -17,6 +17,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import javax.net.ssl.SSLContext;
+import com.ruoyi.flowable.service.process.AssistantDraftTools;
 import javax.net.ssl.TrustManagerFactory;
 import jakarta.servlet.http.HttpServletRequest;
 import org.slf4j.Logger;
@@ -36,13 +37,15 @@ import com.ruoyi.common.utils.SecurityUtils;
 public class AssistantWeb {
     private static final Logger log = LoggerFactory.getLogger(AssistantWeb.class);
     private final AssistantAccess access;
+    private final AssistantDraftTools drafts;
     private final ObjectMapper json;
     private final URI receiver;
     private final String key;
     private final HttpClient http;
-    AssistantWeb(AssistantAccess access,ObjectMapper json,@Value("${assistant.receiver}") URI receiver,
+    AssistantWeb(AssistantAccess access,AssistantDraftTools drafts,ObjectMapper json,@Value("${assistant.receiver}") URI receiver,
             @Value("${assistant.delivery-key}") String key,
             @Value("${assistant.receiver-ca-file}") String receiverCaFile) {
+        this.drafts=drafts;
         if (!"https".equals(receiver.getScheme()) || receiver.getHost()==null
                 || !List.of("127.0.0.1","localhost","::1").contains(receiver.getHost())
                 || receiver.getUserInfo()!=null
@@ -167,7 +170,7 @@ public class AssistantWeb {
                 throw new ResponseStatusException(HttpStatus.BAD_GATEWAY);
             }
             var live=access.verify(event.eventId(),event.sessionId(),true);
-            if (!live.canList()) throw AssistantAccess.denied();
+            if (!live.tools().contains(AssistantAccess.TOOL)) throw AssistantAccess.denied();
             return json.readTree(reply.body());
         } catch (java.io.IOException e) {
             log.warn("assistant event receiver connection failed event={} cause={}", event.eventId(), e.getClass().getSimpleName());
@@ -201,6 +204,18 @@ public class AssistantWeb {
     @PostMapping("/internal/assistant/receipt")
     public Map<String,Boolean> receipt(HttpServletRequest req,@RequestBody Reference ref) {
         return Map.of("received",access.received(bound(req,ref).delivery()));
+    }
+
+    public record WriteLookup(String eventId,String sessionId,String inputEventId,String tool,Map<String,Object> request) {}
+
+    @PostMapping("/internal/assistant/write-receipt")
+    public Map<String,Object> writeReceipt(HttpServletRequest req,@RequestBody WriteLookup input) {
+        var actor=bound(req,new Reference(input.eventId(),input.sessionId()));
+        if (!java.util.Set.of("create_draft","patch_draft").contains(input.tool())
+                || !actor.tools().contains(input.tool()) || !(input.request().get("requestKey") instanceof String))
+            throw AssistantAccess.denied();
+        return drafts.receipt(actor.employee().getUserId(),new AssistantDraftTools.Request(
+                input.sessionId(),input.inputEventId(),input.tool(),input.request()));
     }
 
     @PostMapping("/internal/assistant/result")

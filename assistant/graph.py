@@ -1,9 +1,12 @@
 """The sole main graph. Application channels hold messages; Send carries native task progress."""
 
 import asyncio
+import logging
+from collections.abc import Callable
 from dataclasses import dataclass, field
-from typing import Callable
 
+import httpx
+from jsonschema import ValidationError
 from langchain_core.runnables import RunnableConfig
 from langgraph.graph import END, START, StateGraph
 from langgraph.pregel._read import ChannelRead
@@ -11,10 +14,12 @@ from langgraph.runtime import Runtime
 from langgraph.types import Command, Send
 
 from . import executor
-from .context import ModelDataDenied, POLICY_NOTICE, project
+from .context import POLICY_NOTICE, ModelDataDenied, project
 from .model import CapacityError, request_body
 from .runtime import Limits, remaining, timeout
 from .state import ApplicationState
+
+log = logging.getLogger(__name__)
 
 
 @dataclass
@@ -31,7 +36,12 @@ class Run:
     observations: dict = field(default_factory=dict)
     recovered: tuple | None = None
     catalog: dict | None = None
+    scope: str | None = None
     retry_safe: bool = False
+    lookup: Callable | None = None
+
+    def may_retry(self, call):
+        return self.retry_safe or (self.lookup is not None and call["name"] in executor.DRAFT_WRITES)
 
     async def visible(self, step):
         async with asyncio.timeout(timeout(step, "read_wait", final=True)):
@@ -39,8 +49,10 @@ class Run:
             if not policy["historyAllowed"]:
                 raise ModelDataDenied
             allowed = policy["allowedMcp"]
-            if self.catalog is None and allowed:
+            scope = policy.get("scopeFingerprint")
+            if allowed and (self.catalog is None or scope != self.scope):
                 self.catalog = {item.name: item for item in await self.discover()}
+                self.scope = scope
             return {k: v for k, v in (self.catalog or {}).items() if k in allowed}
 
 
@@ -176,6 +188,11 @@ async def prepare(step, config: RunnableConfig, runtime: Runtime[Run]):
     proposal, receipts = proposal_and_receipts(step, config)
     observations = dict(step["observations"])
     stop = at_step_limit(step, config)
+    if "proof" in step:
+        if not stop and remaining(step) > 0:
+            return go("X", step)
+        observations[step["proof"]] = {"status": "UNKNOWN"}
+        step = {k: v for k, v in step.items() if k != "proof"}
     for call in proposal["toolCalls"]:
         cid = call["id"]
         if cid in receipts or cid in observations:
@@ -196,10 +213,28 @@ async def prepare(step, config: RunnableConfig, runtime: Runtime[Run]):
             if entry is None or entry.digest != step["projection"].get(call["name"]):
                 reason = "UNAVAILABLE"
             elif retry:
-                if not run.retry_safe or step.get("attempt") != 1 or step.get("call") != cid:
+                if not run.may_retry(call) or step.get("attempt") != 1 or step.get("call") != cid:
                     reason = "UNKNOWN"
             else:
-                changed, reason = executor.prepare(call, proposal, entry, run.event)
+                history = messages(config)
+                changed, reason = executor.prepare(call, proposal, entry, run.event, history)
+                pending = (
+                    executor.pending_write(history, receipts, observations, call)
+                    if run.lookup and not reason
+                    else None
+                )
+                if pending:
+                    prior = pending["id"]
+                    if (
+                        prior not in step.get("checked", [])
+                        and pending["writeBinding"]["inputEventId"] != run.event
+                    ):
+                        # A later employee event may only read the old receipt. Reconsider writes in M.
+                        if changed:
+                            observations[cid] = {"status": "PENDING_WRITE"}
+                        return go("X", {**step, "proof": prior, "observations": observations})
+                    if changed:
+                        reason = "PENDING_WRITE"
         if reason:
             observations[cid] = {"status": "UNKNOWN" if retry else reason}
             continue
@@ -215,8 +250,40 @@ async def prepare(step, config: RunnableConfig, runtime: Runtime[Run]):
     return finish(step, "本次处理已达到图步数上限。") if stop else next_model(step)
 
 
+async def recover_receipt(step, config, run):
+    cid = step["proof"]
+    proposal = next(m for m in messages(config) if any(c["id"] == cid for c in m.get("toolCalls", [])))
+    call = next(c for c in proposal["toolCalls"] if c["id"] == cid)
+    step = {k: v for k, v in step.items() if k != "proof"}
+    step["checked"] = [*step.get("checked", []), cid]
+    # Never allocate another write opportunity on a late employee event.
+    current = call["writeBinding"]["inputEventId"] == run.event
+    if not old_task(config, run) and run.lookup:
+        try:
+            async with asyncio.timeout(timeout(step, "read_wait")):
+                entry = (await run.visible(step)).get(call["name"])
+                if entry and entry.digest == step["projection"].get(call["name"]):
+                    result = await run.lookup(call, entry)
+                    if result:
+                        return go("P", step, [receipt(proposal, cid, result)])
+                    if current and step["attempt"] == 1:
+                        return go("P", step)
+        except (OSError, httpx.HTTPError, ValueError, ValidationError) as failure:
+            log.warning("write receipt unavailable event=%s cause=%s", run.event, type(failure).__name__)
+    if current:
+        step["observations"] = {**step["observations"], cid: {"status": "UNKNOWN"}}
+    return go("P", step)
+
+
+def receipt(proposal, cid, result):
+    return {"id": proposal["id"] + "/" + cid, "role": "tool", "toolCallId": cid, "result": result}
+
+
 async def execute(step, config: RunnableConfig, runtime: Runtime[Run]):
     run = runtime.context
+    require_budget(step, run)
+    if "proof" in step:
+        return await recover_receipt(step, config, run)
     proposal, receipts = proposal_and_receipts(step, config)
     call = next(c for c in proposal["toolCalls"] if c["id"] == step["call"])
     cid = call["id"]
@@ -225,7 +292,6 @@ async def execute(step, config: RunnableConfig, runtime: Runtime[Run]):
     result = None
     status = "UNVERIFIED"
     if not uncertain:
-        require_budget(step, run)
         if step["tools"] < 1 or step["attempt"] not in (1, 2):
             raise ValueError("Missing saved tool opportunity")
         try:
@@ -241,22 +307,28 @@ async def execute(step, config: RunnableConfig, runtime: Runtime[Run]):
         except ModelDataDenied:
             # A write already sent to a receiver may have committed.
             observations = dict(step["observations"])
-            if bound and uncertain:
+            if bound and (uncertain or step["attempt"] == 2):
                 observations[cid] = {"status": "UNKNOWN"}
             return stop_for_policy(step, proposal, receipts, observations)
         except PermissionError:
             status = "PERMISSION_DENIED"
-        except Exception:
-            pass  # Remote acceptance can be unknown even after local cancellation.
-    if result is not None:
-        return go(
-            "P",
-            step,
-            [{"id": proposal["id"] + "/" + cid, "role": "tool", "toolCallId": cid, "result": result}],
-        )
-    if bound and uncertain and step["attempt"] == 1 and run.retry_safe:
-        return go("P", step)
-    observations = {**step["observations"], cid: {"status": "UNKNOWN" if bound and uncertain else status}}
+        except Exception as failure:
+            # MCP may wrap transport errors in an ExceptionGroup after remote acceptance.
+            log.warning("tool response unavailable event=%s cause=%s", run.event, type(failure).__name__)
+    retry = step["attempt"] == 2
+    if result is not None and not (
+        retry
+        and result.get("error", {}).get("code")
+        in ("PERMISSION_DENIED", "REQUEST_KEY_CONFLICT", "INVALID_ARGUMENT")
+    ):
+        return go("P", step, [receipt(proposal, cid, result)])
+    if bound and (uncertain or retry):
+        if run.lookup:
+            return go("P", {**step, "proof": cid})
+        if not retry and run.retry_safe:
+            return go("P", step)
+        status = "UNKNOWN"
+    observations = {**step["observations"], cid: {"status": status}}
     return go("P", {**step, "observations": observations})
 
 

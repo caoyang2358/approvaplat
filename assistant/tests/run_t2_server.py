@@ -19,6 +19,13 @@ original_advance = server.advance
 
 async def observed_advance(app, saver, session, run, content, closed_run, admit):
     (gate / ("thread-access-" + run.event)).touch()
+    # T2 fixtures and their data-use approval cover the read-only process catalog.
+    discover = run.discover
+
+    async def t2_catalog():
+        return [item for item in await discover() if item.name == "list_startable_processes"]
+
+    run.discover = t2_catalog
     await original_advance(app, saver, session, run, content, closed_run, admit)
 
 

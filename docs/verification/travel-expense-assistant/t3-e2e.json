@@ -1,0 +1,313 @@
+{
+  "model": "deepseek-flash",
+  "jarSHA256": "b49dfdaa14eafad8dc1be9a8427181c42a472e6532126bd634f6e6d7feeb91e6",
+  "sessionId": "bb36a4dd-1e9d-4a0d-8302-d2aa989f3fb7",
+  "fixture": "t2_fa887ac6e3a644",
+  "schemaVersion": 2,
+  "turns": [
+    {
+      "event": "3592bf67-9fe2-4cf6-bf84-e020aded5165",
+      "input": "我需要报销出差费用。请查一下名为合成差旅报销的流程，推荐合适的流程并告诉我表单有哪些字段，先不要建稿。",
+      "modelRequests": 3,
+      "javaCalls": [
+        "list_startable_processes",
+        "describe_start_form"
+      ],
+      "proposals": [
+        {
+          "callId": "call_00_PqSOXP2jujHyhwqozgvD1898",
+          "tool": "list_startable_processes"
+        },
+        {
+          "callId": "call_00_N6zColxDlO3TwGji2KEz7689",
+          "tool": "describe_start_form",
+          "keys": [
+            "requestTitle",
+            "purpose"
+          ]
+        }
+      ],
+      "reply": "我查到流程「合成差旅报销」，这是当前唯一匹配该名称的可发起流程，适合用来办理您的出差费用报销。\n\n开始表单字段如下：\n- **申请标题**（必填，文本）\n- **申请事由**（必填，文本）\n\n按您的要求，暂未创建草稿。需要我帮您建稿时告诉我即可。"
+    },
+    {
+      "event": "7daf2ee7-400b-4ad4-9881-604a94e7d3b2",
+      "input": "我确认选择合成差旅报销，其他内容还没定。",
+      "modelRequests": 1,
+      "javaCalls": [],
+      "proposals": [],
+      "reply": "好的，已确认您选择「合成差旅报销」。目前只有必填的「申请标题」和「申请事由」两个字段，具体内容还没定，所以暂未建稿。等您想好标题和事由后告诉我，我再帮您保存草稿。"
+    },
+    {
+      "event": "52ba46cd-8536-4bcc-b37b-989897e645a4",
+      "input": "先只保存申请标题“杭州出差”，申请事由稍后再补。",
+      "modelRequests": 2,
+      "javaCalls": [
+        "create_draft"
+      ],
+      "proposals": [
+        {
+          "callId": "call_00_mmcjAYp3oiLWwUegoP3i2751",
+          "tool": "create_draft",
+          "args": {
+            "definitionId": "t2_fa887ac6e3a644_expense:1:38474812-f89f-11f1-a0c0-606e41b783af",
+            "deploymentId": "383a4fbf-f89f-11f1-a0c0-606e41b783af",
+            "fields": {
+              "requestTitle": "杭州出差"
+            }
+          },
+          "requestKeySha256": "29f8e34eaa14c9a9432de75b0e4089981a6301e01569316fdab12f8a81c3acbb",
+          "requestSha256": "917200522261b92d055dbb839fcc6ea177cb16f7c08b6f2d8a96ad90df36653f",
+          "preX": "1f1f89f4-19d4-6469-8012-cbbbbbce18e4",
+          "attempt": 1,
+          "logicalTools": 1,
+          "confirmed": {
+            "revision": 1,
+            "draftId": "7fa8b59b-1233-4271-8865-2be0f22fcad0"
+          }
+        }
+      ],
+      "reply": "已为您保存「合成差旅报销」草稿：\n\n- **申请标题**：杭州出差\n- **申请事由**：暂未填写（必填项，稍后补齐）\n\n草稿已保存，尚未提交。等您想好事由后告诉我，我帮您补上。"
+    },
+    {
+      "event": "1d9d9318-a25d-4726-b4ea-fcc76244f8a4",
+      "input": "继续刚才那一笔，把申请事由补为“参加展会”，保存。",
+      "modelRequests": 3,
+      "javaCalls": [
+        "read_my_draft",
+        "patch_draft"
+      ],
+      "proposals": [
+        {
+          "callId": "call_00_pLM5pjy0GfA48prXamne9271",
+          "tool": "read_my_draft"
+        },
+        {
+          "callId": "call_00_bnJO95vug42bVq5o28XN0844",
+          "tool": "patch_draft",
+          "args": {
+            "draftId": "7fa8b59b-1233-4271-8865-2be0f22fcad0",
+            "expectedRevision": 1,
+            "changes": {
+              "fields": {
+                "purpose": "参加展会"
+              }
+            }
+          },
+          "requestKeySha256": "fa92e166ecc9aefe5a5f95ca042a1316ef82a09a1b738ff2ca81c8fd0da972ac",
+          "requestSha256": "5d046a4744b8813dfe39a76d31211a6e232a7edf3b30a65a909529b637351bab",
+          "preX": "1f1f89f4-4454-652e-801e-f0d4c6ba0742",
+          "attempt": 1,
+          "logicalTools": 2,
+          "confirmed": {
+            "revision": 2,
+            "draftId": "7fa8b59b-1233-4271-8865-2be0f22fcad0"
+          }
+        }
+      ],
+      "reply": "已保存到刚才那笔「合成差旅报销」草稿：\n\n- **申请标题**：杭州出差\n- **申请事由**：参加展会\n\n两个必填项均已填写，草稿仍未提交。需要提交或补充其他内容时告诉我。"
+    },
+    {
+      "event": "833dfbc7-c0a4-4899-bf23-4379c61717bb",
+      "input": "同一个流程另外新建一笔草稿，申请标题“苏州出差”，事由“客户回访”。",
+      "modelRequests": 2,
+      "javaCalls": [
+        "create_draft"
+      ],
+      "proposals": [
+        {
+          "callId": "call_00_89HVREKFIciGYkmDVNdq7183",
+          "tool": "create_draft",
+          "args": {
+            "definitionId": "t2_fa887ac6e3a644_expense:1:38474812-f89f-11f1-a0c0-606e41b783af",
+            "deploymentId": "383a4fbf-f89f-11f1-a0c0-606e41b783af",
+            "fields": {
+              "requestTitle": "苏州出差",
+              "purpose": "客户回访"
+            }
+          },
+          "requestKeySha256": "1012d02af58fdfcb8c0514a491fb438ac3d56882411e5988835234733ae179fe",
+          "requestSha256": "1da73d3e6f9daef6717dc1a84daf32d0e69b2d9518e1b016f967f81be6502c10",
+          "preX": "1f1f89f4-76dd-6770-8026-9e49c48fe390",
+          "attempt": 1,
+          "logicalTools": 1,
+          "confirmed": {
+            "revision": 1,
+            "draftId": "c247b1b2-de61-4301-b003-d07d68bccff6"
+          }
+        }
+      ],
+      "reply": "已另新建一笔「合成差旅报销」草稿：\n\n- **申请标题**：苏州出差\n- **申请事由**：客户回访\n\n原来的「杭州出差」草稿保持不变，两笔均未提交。"
+    },
+    {
+      "event": "ced1fc52-167e-47ed-8225-4e9e80d918c7",
+      "input": "我想改一笔差旅报销的事由，还没决定改哪一笔。请先列出能区分它们的信息。",
+      "modelRequests": 2,
+      "javaCalls": [
+        "list_my_drafts"
+      ],
+      "proposals": [
+        {
+          "callId": "call_00_GJN4IX4VDgRmtnITGZvq0249",
+          "tool": "list_my_drafts"
+        }
+      ],
+      "reply": "您目前有两笔「合成差旅报销」草稿：\n\n1. **申请标题「苏州出差」**，事由「客户回访」，最后修改时间较近\n2. **申请标题「杭州出差」**，事由「参加展会」，最后修改时间较早\n\n请告诉我您要改哪一笔（苏州出差 或 杭州出差），以及新的事由，我再帮您修改。"
+    },
+    {
+      "event": "e8d8ee0b-f375-42d2-a1aa-f4334241bb75",
+      "input": "请查询我的草稿，读取并核对两笔的实际内容，只把杭州那笔事由改成“参观展馆”并保存，苏州的别动。",
+      "modelRequests": 3,
+      "javaCalls": [
+        "read_my_draft",
+        "read_my_draft",
+        "patch_draft"
+      ],
+      "proposals": [
+        {
+          "callId": "call_00_eCyLgXZ9XxffNcK3FnMc7725",
+          "tool": "read_my_draft"
+        },
+        {
+          "callId": "call_01_qBdN1VwPokOczpYWbhjw8467",
+          "tool": "read_my_draft"
+        },
+        {
+          "callId": "call_00_k66kWdbvp2vNRlaNojPO0416",
+          "tool": "patch_draft",
+          "args": {
+            "draftId": "7fa8b59b-1233-4271-8865-2be0f22fcad0",
+            "expectedRevision": 2,
+            "changes": {
+              "fields": {
+                "purpose": "参观展馆"
+              }
+            }
+          },
+          "requestKeySha256": "7128b6571552104e687f6e7e493b4e64a8935d4684f8e21bdc67bac9ad616487",
+          "requestSha256": "a5c07f4238e0a718c05f8d08a96e53047887b396a759d94f1a08121721965a99",
+          "preX": "1f1f89f4-cdd5-6b64-803c-c25503b78f86",
+          "attempt": 1,
+          "logicalTools": 3,
+          "confirmed": {
+            "revision": 3,
+            "draftId": "7fa8b59b-1233-4271-8865-2be0f22fcad0"
+          }
+        }
+      ],
+      "reply": "已核对两笔草稿的实际内容，并只修改了杭州那笔：\n\n- **杭州出差**：申请事由由「参加展会」改为「参观展馆」，已保存。\n- **苏州出差**：未做任何改动，事由仍为「客户回访」。\n\n两笔均未提交。"
+    },
+    {
+      "event": "6c180562-a378-488e-b406-7172adb66787",
+      "input": "请读回杭州这笔的当前标题，清空它的申请事由并保存，保留标题。",
+      "modelRequests": 3,
+      "javaCalls": [
+        "read_my_draft",
+        "patch_draft"
+      ],
+      "proposals": [
+        {
+          "callId": "call_00_SOJ3jh3FYWzN9l54zqkH4735",
+          "tool": "read_my_draft"
+        },
+        {
+          "callId": "call_00_TGjSswd9Pe9Pi3G3AcaL7666",
+          "tool": "patch_draft",
+          "args": {
+            "draftId": "7fa8b59b-1233-4271-8865-2be0f22fcad0",
+            "expectedRevision": 4,
+            "changes": {
+              "clearFields": [
+                "purpose"
+              ]
+            }
+          },
+          "requestKeySha256": "7c9f9317eb3551da6d4cf59ed4b4536a4dfca50f5d9de80e9fe43bcb815a518f",
+          "requestSha256": "1574e40d3d512275b8bf044a160391d2f073f9b05c39abac512c3be1dcbdce0b",
+          "preX": "1f1f89f5-04f1-6ddd-8048-64fb7fde98ff",
+          "attempt": 1,
+          "logicalTools": 2,
+          "confirmed": {
+            "revision": 5,
+            "draftId": "7fa8b59b-1233-4271-8865-2be0f22fcad0"
+          }
+        }
+      ],
+      "reply": "已完成。这笔草稿的当前标题是「杭州出差复核」（与之前建稿时不同，标题已被改过），我保留了它，只清空了申请事由。\n\n- **申请标题**：杭州出差复核\n- **申请事由**：已清空（必填项，需重新填写后才能提交）\n\n「苏州出差」那笔未受影响，仍未提交。"
+    },
+    {
+      "event": "1395bffc-98e5-47d8-8f78-b95a1b1ffb24",
+      "input": "请查合成设备领用，确定要办这个流程，另建一笔，申请标题“显示器”，事由“临时办公”，保存草稿。",
+      "modelRequests": 4,
+      "javaCalls": [
+        "list_startable_processes",
+        "describe_start_form",
+        "create_draft"
+      ],
+      "proposals": [
+        {
+          "callId": "call_00_s96rbSGSC7sWZOIpbVub1983",
+          "tool": "list_startable_processes"
+        },
+        {
+          "callId": "call_00_43wZgCxwNyOVaGVJewtd2642",
+          "tool": "describe_start_form",
+          "keys": [
+            "requestTitle",
+            "purpose"
+          ]
+        },
+        {
+          "callId": "call_00_4CIdHJKRWnoNST8FHeAR6320",
+          "tool": "create_draft",
+          "args": {
+            "definitionId": "3875f942-f89f-11f1-a0c0-606e41b783af",
+            "deploymentId": "3867533f-f89f-11f1-a0c0-606e41b783af",
+            "fields": {
+              "requestTitle": "显示器",
+              "purpose": "临时办公"
+            }
+          },
+          "requestKeySha256": "582bb5515c0df5ef45931d26906e64f2f5542849b7d6f979a8f7cd9e52a41ba6",
+          "requestSha256": "8d22fd520439324feaf07a4de30c48b123949cefc3c85ec11eca9a840e1da901",
+          "preX": "1f1f89f5-4563-6086-8058-c46963f238ab",
+          "attempt": 1,
+          "logicalTools": 3,
+          "confirmed": {
+            "revision": 1,
+            "draftId": "84e68dd2-b8dd-4791-ac39-4b026eca5b39"
+          }
+        }
+      ],
+      "reply": "已查找到流程「合成设备领用」，并另建一笔草稿：\n\n- **申请标题**：显示器\n- **申请事由**：临时办公\n\n两项必填均已填写，草稿已保存，尚未提交。之前的两笔「合成差旅报销」草稿未受影响。"
+    }
+  ],
+  "postCleanup": [
+    {
+      "status": "DELETED",
+      "draftId": "84e68dd2-b8dd-4791-ac39-4b026eca5b39",
+      "lastValues": {
+        "purpose": "临时办公",
+        "requestTitle": "显示器"
+      },
+      "revisionAfterCleanup": 2
+    },
+    {
+      "status": "DELETED",
+      "draftId": "7fa8b59b-1233-4271-8865-2be0f22fcad0",
+      "lastValues": {
+        "purpose": null,
+        "requestTitle": "杭州出差复核"
+      },
+      "revisionAfterCleanup": 6
+    },
+    {
+      "status": "DELETED",
+      "draftId": "c247b1b2-de61-4301-b003-d07d68bccff6",
+      "lastValues": {
+        "purpose": "客户回访",
+        "requestTitle": "苏州出差"
+      },
+      "revisionAfterCleanup": 2
+    }
+  ]
+}

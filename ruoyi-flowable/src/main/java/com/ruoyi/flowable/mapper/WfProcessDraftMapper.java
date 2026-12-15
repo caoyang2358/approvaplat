@@ -84,7 +84,7 @@ public interface WfProcessDraftMapper
     record DraftListRow(String draftId, String processDefinitionId,
             String processDefinitionKey, int processDefinitionVersion, String deploymentId,
             String processName, long revisionNo, String businessKey,
-            LocalDateTime createTime, LocalDateTime updateTime) { }
+            LocalDateTime createTime, LocalDateTime updateTime, String assignments) { }
 
     /** 同一写事务的数据库生成结果。 */
     record WriteStamp(long revisionNo, LocalDateTime createTime, LocalDateTime updateTime) { }

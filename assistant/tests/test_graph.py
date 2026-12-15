@@ -461,6 +461,7 @@ class GraphTests(unittest.IsolatedAsyncioTestCase):
                     "previousObservation": "UNKNOWN",
                     "status": "CONFIRMED",
                     "draftId": "D001",
+                    "revision": 1,
                 }
             ],
         )

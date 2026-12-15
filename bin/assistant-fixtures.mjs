@@ -4,7 +4,7 @@ import { randomBytes, randomUUID } from 'node:crypto'
 import { readFileSync, writeFileSync } from 'node:fs'
 import { bpmn } from '../ruoyi-ui/tests/e2e/fixtures/draft-bpmn.js'
 
-export async function withEmployees(base, manifestPath, verify) {
+export async function withEmployees(base, manifestPath, verify, formFields = '') {
   const admin = await login(base, process.env.WORKFLOW_E2E_USERNAME, process.env.WORKFLOW_E2E_PASSWORD)
   const prefix = 't2_' + randomUUID().replaceAll('-', '').slice(0, 14)
   const manifest = { prefix, users: [], models: [], categoryId: null }
@@ -80,6 +80,7 @@ export async function withEmployees(base, manifestPath, verify) {
             '(execution)}" flowable:elementVariable="assignee"><completionCondition>${nrOfCompletedInstances == nrOfInstances}</completionCondition></multiInstanceLoopCharacteristics></userTask>'
         )
       }
+      if (formFields) xml = xml.replace('</extensionElements></startEvent>', formFields + '</extensionElements></startEvent>')
       const model = (
         await admin('/workflow/model', 'POST', {
           modelKey: key,

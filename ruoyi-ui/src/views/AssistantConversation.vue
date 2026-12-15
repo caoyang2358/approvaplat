@@ -27,7 +27,7 @@
         <div v-if="!events.length" class="empty">
           <el-icon class="chat-symbol"><ChatDotRound /></el-icon>
           <h2>{{ loading || reading ? '正在读取会话…' : selected ? '当前会话' : '开始对话' }}</h2>
-          <p v-if="canCompose && modelUseAllowed && !reading">你可以问我能做什么，也可以查询你能发起的审批流程。</p>
+          <p v-if="canCompose && modelUseAllowed && !reading">告诉我想办什么，我可以帮你查流程、填写表单或继续办理草稿。正式提交请在原平台操作。</p>
         </div>
         <ol v-else class="conversation" aria-label="当前会话消息" aria-live="polite">
           <li v-for="event in events" :key="event.eventId">

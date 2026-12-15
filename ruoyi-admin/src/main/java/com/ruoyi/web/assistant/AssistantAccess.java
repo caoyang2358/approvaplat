@@ -30,11 +30,11 @@ public class AssistantAccess {
     static final String TEXT = "employee_text";
     static final String CLIENT = "approvaplat-assistant";
     record Delivery(String eventId, String sessionId, String eventKind) {}
-    record Access(LoginUser employee, Delivery delivery, boolean canList, String authRef, String fingerprint,
+    record Access(LoginUser employee, Delivery delivery, List<String> tools, String authRef, String fingerprint,
                   boolean historyAllowed) {
         Map<String,Object> view() {
             return Map.of("authContextRef", authRef, "scopeFingerprint", fingerprint, "historyAllowed", historyAllowed,
-                    "allowedMcp", canList ? List.of(TOOL) : List.of(), "allowedPurposes", List.of(), "controlEndpoints", List.of());
+                    "allowedMcp", tools, "allowedPurposes", List.of(), "controlEndpoints", List.of());
         }
     }
     private final JdbcTemplate db;
@@ -88,6 +88,23 @@ public class AssistantAccess {
     static boolean mayList(LoginUser employee) {
         return employee.getPermissions().contains("*:*:*") || employee.getPermissions().contains("workflow:process:startList");
     }
+    static List<String> scope(LoginUser employee, String kind) {
+        var tools = new java.util.ArrayList<String>();
+        if (mayList(employee)) tools.add(TOOL);
+        if (TEXT.equals(kind)) {
+            var permissions = employee.getPermissions();
+            boolean all = permissions.contains("*:*:*");
+            if (all || permissions.contains("workflow:process:start")) tools.add("describe_start_form");
+            if (all || permissions.contains("workflow:process:draftList")) tools.add("list_my_drafts");
+            if (all || permissions.contains("workflow:process:draftQuery")
+                    && permissions.contains("workflow:attachment:query")) tools.add("read_my_draft");
+            if (all || permissions.contains("workflow:process:draftSave")) {
+                tools.add("create_draft");
+                tools.add("patch_draft");
+            }
+        }
+        return tools;
+    }
     static ResponseStatusException denied() { return new ResponseStatusException(HttpStatus.FORBIDDEN); }
 
     public String createSession(long owner) {
@@ -127,19 +144,19 @@ public class AssistantAccess {
         Long seq = text == null ? null : db.queryForObject(
                 "SELECT COALESCE(MAX(session_seq),0)+1 FROM wf_assistant_event WHERE session_id=?", Long.class,session);
         db.update("""
-                INSERT INTO wf_assistant_event(event_id,session_id,input_id,login_ref,event_kind,recipient,allow_list,
-                    expires_at,session_seq,input_text) VALUES(?,?,?,?,?,?,?,CURRENT_TIMESTAMP(6) + INTERVAL 180 SECOND,?,?)
-                """, event, session, input, login.getToken(), kind, CLIENT, mayList(current),seq,text);
+                INSERT INTO wf_assistant_event(event_id,session_id,input_id,login_ref,event_kind,recipient,allow_list,tool_scope,
+                    expires_at,session_seq,input_text) VALUES(?,?,?,?,?,?,?,?,CURRENT_TIMESTAMP(6) + INTERVAL 180 SECOND,?,?)
+                """, event, session, input, login.getToken(), kind, CLIENT, mayList(current),String.join(",",scope(current,kind)),seq,text);
         return new Delivery(event, session, kind);
     }
 
     public Access verify(String event, String session, boolean allowClosed) {
         var records = db.query("""
-                SELECT e.login_ref,s.owner_id,e.allow_list,e.closed_at,e.event_kind FROM wf_assistant_event e
+                SELECT e.login_ref,s.owner_id,COALESCE(e.tool_scope,IF(e.allow_list,'list_startable_processes','')),e.closed_at,e.event_kind FROM wf_assistant_event e
                 JOIN wf_assistant_session s ON s.session_id=e.session_id
                 WHERE e.event_id=? AND s.session_id=? AND s.revoked_at IS NULL AND e.recipient=? AND e.event_kind IN (?,?)
                   AND CURRENT_TIMESTAMP(6)<e.expires_at AND (e.event_kind=? OR e.first_dispatch IS NOT NULL)
-                """, (rs,n) -> new Binding(rs.getString(1),rs.getLong(2),rs.getBoolean(3),rs.getTimestamp(4)!=null,rs.getString(5)),
+                """, (rs,n) -> new Binding(rs.getString(1),rs.getLong(2),rs.getString(3),rs.getTimestamp(4)!=null,rs.getString(5)),
                 event,session,CLIENT,TOOL,TEXT,TOOL);
         if (records.size()!=1) {
             log.warn("assistant event lookup denied event={} session={} matches={}", event, session, records.size());
@@ -163,10 +180,11 @@ public class AssistantAccess {
             log.warn("assistant current employee identity unavailable event={} owner={}", event, row.owner);
             throw denied();
         }
-        boolean allowed=row.cap && mayList(current);
+        var allowed=scope(current,row.kind);
+        allowed.retainAll(List.of(row.cap.split(",")));
         return new Access(current,new Delivery(event,session,row.kind),allowed,
                 ref(String.join("|",Long.toString(row.owner),row.login,session,CLIENT,"approval-mcp")),
-                ref(allowed ? TOOL : ""),modelDataAllowed(row.owner));
+                ref(String.join(",",allowed)),modelDataAllowed(row.owner));
     }
 
     Access verifyFinish(String event, String session) {
@@ -176,13 +194,13 @@ public class AssistantAccess {
                 WHERE e.event_id=? AND s.session_id=? AND e.recipient=? AND e.event_kind=?
                 """, Integer.class,event,session,CLIENT,TOOL);
         if (matches == null || matches != 1) throw denied();
-        return new Access(null,new Delivery(event,session,TOOL),false,"","",false);
+        return new Access(null,new Delivery(event,session,TOOL),List.of(),"","",false);
     }
     Access resultReference(String event, String session) {
         var ids=db.queryForList("SELECT event_id FROM wf_assistant_event WHERE event_id=? AND session_id=? AND event_kind=? AND recipient=?",
                 String.class,event,session,TEXT,CLIENT);
         if (ids.size()!=1) throw denied();
-        return new Access(null,new Delivery(event,session,TEXT),false,"","",false);
+        return new Access(null,new Delivery(event,session,TEXT),List.of(),"","",false);
     }
 
     Map<String,Object> context(Access access) {
@@ -291,7 +309,7 @@ public class AssistantAccess {
                 """,Boolean.class,d.eventId+"/reply",d.eventId,d.sessionId));
     }
 
-    private record Binding(String login,long owner,boolean cap,boolean closed,String kind) {}
+    private record Binding(String login,long owner,String cap,boolean closed,String kind) {}
     void finish(Delivery d) {
         db.update("UPDATE wf_assistant_event SET closed_at=CURRENT_TIMESTAMP(6) WHERE event_id=? AND session_id=? AND closed_at IS NULL",
                 d.eventId(),d.sessionId());

@@ -693,13 +693,13 @@ public class WorkflowProcessDefinitionQueryService
                 .toList();
         if (matches.size() != 1)
         {
-            throw dataError("流程开始表单快照不存在或不唯一");
+            throw dataError("流程开始表单快照不存在或不唯一").setSubCode("FORM_SNAPSHOT_INVALID");
         }
         WfDeployForm snapshot = matches.get(0);
         if (!WorkflowFormSourceType.isConsistent(snapshot.getSourceType(), snapshot.getFormId())
                 || !StringUtils.hasText(snapshot.getContent()))
         {
-            throw dataError("流程开始表单快照内容异常");
+            throw dataError("流程开始表单快照内容异常").setSubCode("FORM_SNAPSHOT_INVALID");
         }
         return snapshot;
     }
@@ -721,7 +721,7 @@ public class WorkflowProcessDefinitionQueryService
             }
             catch (ServiceException exception)
             {
-                ServiceException failure = dataError("流程部署表单快照结构异常");
+                ServiceException failure = dataError("流程部署表单快照结构异常").setSubCode("FORM_SNAPSHOT_INVALID");
                 failure.initCause(exception);
                 throw failure;
             }
