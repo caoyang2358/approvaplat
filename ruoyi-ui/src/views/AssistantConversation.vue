@@ -9,17 +9,31 @@
           <el-icon><Fold v-if="historyOpen" /><Expand v-else /></el-icon>
         </button>
       </div>
-      <button class="new-chat" aria-label="新建会话" title="新建会话" :disabled="!canCompose || sending" @click="create">
+      <button class="new-chat" aria-label="新建会话" title="新建会话" :disabled="!canCompose || sending" @click="select('')">
         <el-icon><Plus /></el-icon><span v-show="historyOpen">新建会话</span>
       </button>
       <div v-show="historyOpen" id="history-list" class="history-list">
-        <p v-if="!sessions.length" class="muted">{{ loading ? '正在读取…' : '暂无历史对话' }}</p>
-        <button v-for="item in sessions" :key="item.sessionId" class="history-item" :title="title(item)"
-          :aria-current="item.sessionId === selected ? 'true' : undefined" :disabled="sending"
-          @click="select(item.sessionId)">
-          <el-icon><ChatLineRound /></el-icon>
-          <span>{{ title(item) }}</span><small>{{ formatTime(item.createdAt) }}</small>
-        </button>
+        <p v-if="!sessions.length && !issue" class="muted">{{ loading ? '正在读取…' : '发送消息后，会话会出现在这里' }}</p>
+        <section v-for="group in historyGroups" :key="group.label" class="history-group">
+          <h3>{{ group.label }}</h3>
+          <div v-for="item in group.items" :key="item.sessionId" class="history-row">
+            <button class="history-item" :title="item.title" :disabled="sending"
+              :aria-current="item.sessionId === selected ? 'true' : undefined" @click="select(item.sessionId)">
+              {{ item.title }}
+            </button>
+            <el-dropdown trigger="click" placement="bottom-end" :persistent="false" @command="manageSession(item, $event)">
+              <button class="more" type="button" aria-label="更多操作" title="更多操作" :disabled="sending">
+                <el-icon><MoreFilled /></el-icon>
+              </button>
+              <template #dropdown>
+                <el-dropdown-menu>
+                  <el-dropdown-item command="rename" :icon="EditPen">重命名会话</el-dropdown-item>
+                  <el-dropdown-item command="delete" :icon="Delete" class="delete-session">删除会话</el-dropdown-item>
+                </el-dropdown-menu>
+              </template>
+            </el-dropdown>
+          </div>
+        </section>
       </div>
     </aside>
 
@@ -105,16 +119,17 @@
 <script setup>
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import {
-  ChatLineRound, Document, EditPen, Expand, Fold, InfoFilled, Loading,
+  Delete, Document, EditPen, Expand, Fold, InfoFilled, Loading, MoreFilled,
   Plus, Position, RefreshRight, Search, Top, Warning
 } from '@element-plus/icons-vue'
+import { ElMessage, ElMessageBox } from 'element-plus'
 import { useMediaQuery, useTextareaAutosize } from '@vueuse/core'
 import AssistantMarkdown from './assistant/AssistantMarkdown.vue'
 import request from '@/utils/request'
 import useUserStore from '@/store/modules/user'
 
 const user = useUserStore()
-const sessions = ref([]), selected = ref(''), events = ref([])
+const sessions = ref([]), selected = ref(null), events = ref([])
 const assistantAvailable = ref(false), modelUseAllowed = ref(false), modelUseReason = ref('')
 const loading = ref(true), reading = ref(false), sending = ref(false)
 const issue = ref(''), sendError = ref(''), transcript = ref(null)
@@ -142,19 +157,49 @@ function fillPrompt(text) {
   textarea.value.focus()
 }
 
-function title(item) {
-  return item.title || (assistantAvailable.value ? '新对话' : '会话记录')
-}
-function formatTime(value) {
-  const date = new Date(value)
-  return Number.isNaN(date.getTime()) ? '' : date.toLocaleString('zh-CN', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })
+// 服务端按最后活动时间降序返回。用本地自然日划分，跨月、跨年沿用 Date 的日历运算。
+const historyGroups = computed(() => {
+  const now = new Date()
+  const starts = [0, 1, 7, 30].map(days => new Date(now.getFullYear(), now.getMonth(), now.getDate() - days).getTime())
+  const groups = ['今天', '昨天', '过去 7 天', '过去 30 天', '更早'].map(label => ({ label, items: [] }))
+  for (const item of sessions.value) {
+    const index = starts.findIndex(start => item.lastActivityAt >= start)
+    groups.at(index).items.push(item) // 未命中时 -1 即最后一组「更早」
+  }
+  return groups.filter(group => group.items.length)
+})
+
+async function manageSession(item, command) {
+  const path = base + '/' + item.sessionId
+  try {
+    if (command === 'rename') {
+      const { value } = await ElMessageBox.prompt('会话标题', '重命名会话', {
+        inputValue: item.title, confirmButtonText: '保存', cancelButtonText: '取消',
+        inputValidator: text => (text?.trim() && text.trim().length <= 80) || '请输入 1 到 80 个字符'
+      })
+      if (disposed || value.trim() === item.title) return
+      await request.put(path, { title: value.trim() }, options)
+    } else {
+      await ElMessageBox.confirm('删除后将无法再访问此会话，已保存的申请草稿会保留。', '删除会话', {
+        confirmButtonText: '删除', cancelButtonText: '取消', type: 'warning'
+      })
+      if (disposed) return
+      await request.delete(path, options)
+      sessionStorage.removeItem(storageKey() + '/' + item.sessionId)
+      if (selected.value === item.sessionId) setSelection('')
+    }
+  } catch (error) {
+    if (error === 'cancel' || error === 'close') return
+    ElMessage.warning(error.code === 409 ? error.message : '未能确认操作结果，请刷新后查看。')
+  }
+  if (!disposed && !sending.value) reload()
 }
 function current(version) { return !disposed && version === epoch }
 function setSelection(id) {
   selected.value = id
   events.value = []
   draft.value = sendError.value = ''
-  if (id) sessionStorage.setItem(storageKey(), id)
+  sessionStorage.setItem(storageKey(), id)
 }
 async function refreshMessages(version) {
   const id = selected.value
@@ -164,8 +209,6 @@ async function refreshMessages(version) {
   const el = transcript.value
   const follow = !events.value.length || (el && el.scrollHeight - el.scrollTop - el.clientHeight < 80)
   events.value = rows
-  const item = sessions.value.find(s => s.sessionId === id)
-  if (item && rows[0]?.content) item.title = rows[0].content.slice(0, 48)
   if (follow) {
     await nextTick()
     if (current(version) && el) el.scrollTop = el.scrollHeight
@@ -181,8 +224,9 @@ async function reload() {
     modelUseAllowed.value = info.modelUseAllowed
     modelUseReason.value = info.modelUseReason || ''
     sessions.value = info.sessions
-    const prior = selected.value || sessionStorage.getItem(storageKey())
-    const id = sessions.value.find(s => s.sessionId === prior)?.sessionId || sessions.value[0]?.sessionId || ''
+    // 空字符串表示主动进入新对话，轮询和重新聚焦不能将它切回旧会话。
+    const prior = selected.value ?? sessionStorage.getItem(storageKey()) ?? sessions.value[0]?.sessionId
+    const id = sessions.value.some(s => s.sessionId === prior) ? prior : ''
     if (id !== selected.value) setSelection(id)
     await refreshMessages(version)
     if (current(version)) issue.value = ''
@@ -205,26 +249,10 @@ async function reload() {
 function select(id) {
   if (narrow.value) historyOpen.value = false
   if (selected.value === id) return
+  if (!id) sessionStorage.removeItem(storageKey() + '/')
   setSelection(id)
-  reading.value = true
+  reading.value = !!id
   reload()
-}
-async function createSession() {
-  const { sessionId } = await request.post(base)
-  if (disposed) return
-  sessions.value.unshift({ sessionId, createdAt: new Date(), title: null })
-  setSelection(sessionId)
-  if (narrow.value) historyOpen.value = false
-  return sessionId
-}
-async function create() {
-  if (!canCompose.value || sending.value) return
-  sending.value = true
-  clearTimeout(timer)
-  ++epoch
-  try { await createSession() }
-  catch { sendError.value = '新建会话失败，请重试。' }
-  finally { sending.value = false; if (!disposed) reload() }
 }
 function onEnter(event) {
   if (event.shiftKey || event.isComposing || event.keyCode === 229) return
@@ -242,17 +270,20 @@ async function send() {
   clearTimeout(timer)
   ++epoch
   try {
-    const id = selected.value || await createSession()
-    if (!id || disposed) return
-    draft.value = content
+    const id = selected.value
     const key = storageKey() + '/' + id
     const bytes = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(content))
     const digest = Array.from(new Uint8Array(bytes), b => b.toString(16).padStart(2, '0')).join('')
     const prior = JSON.parse(sessionStorage.getItem(key) || 'null')
     const inputId = prior?.digest === digest ? prior.inputId : crypto.randomUUID()
     sessionStorage.setItem(key, JSON.stringify({ digest, inputId }))
-    await request.post(base + '/' + id + '/messages', { inputId, content })
+    const path = id ? base + '/' + id + '/messages' : base + '/messages'
+    const accepted = await request.post(path, { inputId, content }, options)
     sessionStorage.removeItem(key)
+    if (!id && !disposed) {
+      setSelection(accepted.sessionId)
+      reading.value = true
+    }
     draft.value = sendError.value = ''
   } catch { sendError.value = '发送确认尚未收到。重发相同内容可核对本次消息。' }
   finally { sending.value = false; if (!disposed) reload() }
@@ -305,7 +336,7 @@ button:disabled { cursor: default; opacity: .55; }
 .history-head h2 { font-size: 15px; font-weight: 600; }
 .toggle, .send { display: grid; place-items: center; width: 36px; height: 36px; border-radius: 8px; }
 .toggle { color: var(--app-text-secondary); font-size: 19px; }
-.toggle:hover, .history-item:enabled:hover { background: var(--app-surface-hover); }
+.toggle:hover, .history-row:hover, .history-row:focus-within { background: var(--app-surface-hover); }
 .new-chat, .send { color: white; background: var(--el-color-primary); }
 .new-chat {
   justify-content: center;
@@ -319,28 +350,51 @@ button:disabled { cursor: default; opacity: .55; }
 .history.collapsed { width: 62px; padding: 0 11px; }
 .collapsed .history-head { justify-content: center; padding: 0; }
 .history-list, .transcript { overflow-y: auto; }
-.history-list { margin: 0 -6px; padding: 4px 6px; }
-.history-item {
-  display: grid;
-  grid-template-columns: 18px minmax(0, 1fr);
-  gap: 5px 9px;
-  align-items: center;
-  width: 100%;
-  margin-bottom: 4px;
-  padding: 11px 12px;
-  line-height: 1.45;
-  text-align: left;
-  border-radius: 10px;
+.history-list { margin: 0 -6px; padding: 4px 6px 16px; }
+.history .muted { padding: 14px 8px; font-size: 13px; }
+.history-group + .history-group { margin-top: 20px; }
+.history-group h3 {
+  margin: 0 10px 6px;
+  color: var(--app-text-secondary);
+  font-size: 12px;
+  font-weight: 550;
+  line-height: 20px;
 }
-.history-item .el-icon { color: var(--app-text-secondary); font-size: 17px; }
-.history-item small { grid-column: 2; color: var(--app-text-secondary); font-size: 12px; }
-.history-item[aria-current=true], .history-item[aria-current=true]:hover {
+.history-row {
+  display: flex;
+  align-items: center;
+  margin-bottom: 2px;
+  padding-right: 5px;
+  border-radius: 9px;
+}
+.history-item {
+  flex: 1;
+  min-width: 0;
+  padding: 10px 5px 10px 11px;
+  line-height: 20px;
+  text-align: left;
+  border-radius: inherit;
+}
+.history-item, .chat-head span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.history-row:has([aria-current=true]) {
   background: var(--app-primary-soft);
+  box-shadow: inset 3px 0 var(--el-color-primary);
   font-weight: 600;
 }
-.history-item[aria-current=true] .el-icon { color: var(--el-color-primary); }
-.history-item[aria-current=true] small { font-weight: 400; }
-.history-item span, .chat-head span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.more {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  color: var(--app-text-secondary);
+  font-size: 16px;
+  border-radius: 7px;
+}
+.more:hover, .more[aria-expanded=true] { background: var(--app-surface); color: var(--app-text); }
+@media (hover: hover) and (pointer: fine) {
+  .history-row:not(:hover, :focus-within) .more:not([aria-expanded=true]) { opacity: 0; }
+}
+.el-dropdown-menu__item.delete-session { color: var(--app-danger); }
 .chat-head { gap: 16px; padding: 0 26px; border-bottom: 1px solid var(--el-border-color-lighter); }
 .chat-head h1 { flex: none; font-size: 17px; font-weight: 600; }
 .chat-head span { padding-left: 16px; color: var(--app-text-secondary); border-left: 1px solid var(--app-border); }

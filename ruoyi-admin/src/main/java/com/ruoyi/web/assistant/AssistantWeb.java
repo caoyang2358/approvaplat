@@ -89,6 +89,25 @@ public class AssistantWeb {
         return access.conversationOverview(SecurityUtils.getUserId());
     }
 
+    public record SessionTitle(String title) {}
+
+    @PutMapping("/assistant/sessions/{sessionId}")
+    public SessionTitle rename(@PathVariable UUID sessionId, @RequestBody SessionTitle input) {
+        String title = input.title() == null ? "" : input.title().strip();
+        if (title.isEmpty() || title.length() > 80 || title.contains("\n") || title.contains("\r"))
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+        access.renameSession(SecurityUtils.getUserId(), sessionId.toString(), title);
+        return new SessionTitle(title);
+    }
+
+    @DeleteMapping("/assistant/sessions/{sessionId}")
+    public ResponseEntity<?> delete(@PathVariable UUID sessionId) {
+        if (!access.deleteSession(SecurityUtils.getUserId(), sessionId.toString()))
+            return ResponseEntity.status(HttpStatus.CONFLICT)
+                    .body(Map.of("code", 409, "msg", "会话中还有消息正在处理，请稍后再删除。"));
+        return ResponseEntity.ok(Map.of("deleted", true));
+    }
+
     @GetMapping("/assistant/sessions/{sessionId}/messages")
     public List<Map<String,Object>> history(@PathVariable UUID sessionId) {
         return access.history(SecurityUtils.getUserId(),sessionId.toString());
@@ -100,11 +119,12 @@ public class AssistantWeb {
             throw new IllegalArgumentException("Text input accepts only inputId and content");
         }
     }
-    @PostMapping("/assistant/sessions/{sessionId}/messages")
-    public AssistantAccess.Delivery text(@PathVariable UUID sessionId,@RequestBody TextInput input) {
+    @PostMapping({"/assistant/sessions/messages", "/assistant/sessions/{sessionId}/messages"})
+    public AssistantAccess.Delivery text(@PathVariable(required=false) UUID sessionId,@RequestBody TextInput input) {
         if (input.inputId()==null || input.content()==null || input.content().isBlank() || input.content().length()>16_384)
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
-        return access.assign(SecurityUtils.getLoginUser(),sessionId.toString(),input.inputId().toString(),input.content());
+        return access.assign(SecurityUtils.getLoginUser(), sessionId == null ? null : sessionId.toString(),
+                input.inputId().toString(), input.content());
     }
 
     private final java.util.Set<String> delivering = java.util.concurrent.ConcurrentHashMap.newKeySet();

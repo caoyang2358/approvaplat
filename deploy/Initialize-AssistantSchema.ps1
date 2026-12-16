@@ -38,3 +38,8 @@ if ($scope -eq '0' -or $receipts -eq '0') {
     if ($scope -eq '1') { $migration = $migration | Where-Object { !$_.StartsWith('ALTER TABLE ') } }
     Invoke-ContainerSql ($migration -join "`n") | Out-Null
 }
+
+$history = Invoke-ContainerSql "SELECT COUNT(*) FROM information_schema.columns WHERE table_schema=DATABASE() AND table_name='wf_assistant_session' AND column_name IN ('title','first_input_id')"
+if ($history -eq '0') {
+    Invoke-ContainerSql (Get-Content -LiteralPath (Join-Path $root 'sql/flowable/business/8.0.10__assistant_history.sql') -Raw) | Out-Null
+} elseif ($history -ne '2') { throw 'Assistant history migration is incomplete.' }

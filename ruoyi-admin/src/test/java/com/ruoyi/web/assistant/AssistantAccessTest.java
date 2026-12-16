@@ -2,6 +2,7 @@ package com.ruoyi.web.assistant;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.times;
@@ -19,7 +20,7 @@ import com.ruoyi.framework.web.service.TokenService;
 
 class AssistantAccessTest {
     private static final String INSERT =
-            "INSERT INTO wf_assistant_session(session_id,owner_id) VALUES(?,?)";
+            "INSERT INTO wf_assistant_session(session_id,owner_id,first_input_id) VALUES(?,?,?)";
 
     @Test
     void detailNeedsBothPermissionsEvenForDraftWithoutFiles() {
@@ -36,9 +37,9 @@ class AssistantAccessTest {
     @Test
     void sessionIdCollisionRetriesWithoutReplacingTheExistingSession() {
         JdbcTemplate database = mock(JdbcTemplate.class);
-        when(database.update(eq(INSERT), eq("5bd3d84e-9d9f-4dd9-8981-ff096da7a391"), eq(106L)))
+        when(database.update(eq(INSERT), eq("5bd3d84e-9d9f-4dd9-8981-ff096da7a391"), eq(106L), isNull()))
                 .thenThrow(new DuplicateKeyException("existing session"));
-        when(database.update(eq(INSERT), eq("766d27dc-6ac8-45c8-b1c8-084b4058b064"), eq(106L)))
+        when(database.update(eq(INSERT), eq("766d27dc-6ac8-45c8-b1c8-084b4058b064"), eq(106L), isNull()))
                 .thenReturn(1);
         AssistantAccess access = new AssistantAccess(database, mock(TokenService.class),
                 mock(SysPermissionService.class), "a".repeat(48), "b".repeat(48), false,
@@ -53,9 +54,9 @@ class AssistantAccessTest {
 
             assertThat(created).isEqualTo("766d27dc-6ac8-45c8-b1c8-084b4058b064");
             verify(database, times(1)).update(INSERT,
-                    "5bd3d84e-9d9f-4dd9-8981-ff096da7a391", 106L);
+                    "5bd3d84e-9d9f-4dd9-8981-ff096da7a391", 106L, null);
             verify(database, times(1)).update(INSERT,
-                    "766d27dc-6ac8-45c8-b1c8-084b4058b064", 106L);
+                    "766d27dc-6ac8-45c8-b1c8-084b4058b064", 106L, null);
         }
     }
 

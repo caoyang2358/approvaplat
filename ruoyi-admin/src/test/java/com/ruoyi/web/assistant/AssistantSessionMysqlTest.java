@@ -37,9 +37,13 @@ class AssistantSessionMysqlTest {
             when(identities.loadIdentity(owner)).thenReturn(login);
             when(tokens.readOriginalLogin(login.getToken())).thenReturn(login);
             when(tokens.deriveAes256Key("assistant-auth-scope")).thenReturn(new javax.crypto.spec.SecretKeySpec(new byte[32],"AES"));
-            var session=access.createSession(owner);
+            var empty=access.createSession(owner);
             var input=UUID.randomUUID().toString();
-            var first=access.assign(login,session,input,"合成原文一");
+            var first=access.assign(login,null,input,"合成原文一");
+            var session=first.sessionId();
+            assertThat(access.assign(login,null,input,"合成原文一")).isEqualTo(first);
+            assertThatThrownBy(()->access.assign(login,null,input,"首条内容不同"))
+                    .isInstanceOf(org.springframework.web.server.ResponseStatusException.class);
             assertThat(access.assign(login,session,input,"合成原文一")).isEqualTo(first);
             assertThatThrownBy(()->access.assign(login,session,input,"相同标识不同原文"))
                     .isInstanceOf(org.springframework.web.server.ResponseStatusException.class);
@@ -62,7 +66,7 @@ class AssistantSessionMysqlTest {
             assertThat(access.history(owner,session).get(0)).containsEntry("reply","合成原答复");
             var overview = access.conversationOverview(owner);
             assertThat(overview).containsEntry("assistantAvailable", true).containsEntry("modelUseAllowed", true);
-            assertThat(overview.get("sessions").toString()).contains(session, "合成原文一");
+            assertThat(overview.get("sessions").toString()).contains(session, "合成原文一", "lastActivityAt").doesNotContain(empty);
             var restrictedAccess = new AssistantAccess(db,tokens,identities,"x".repeat(32),"y".repeat(32),true,true,java.util.List.of());
             var restricted = restrictedAccess.conversationOverview(owner);
             assertThat(restricted).containsEntry("assistantAvailable", true).containsEntry("modelUseAllowed", false);
@@ -70,8 +74,22 @@ class AssistantSessionMysqlTest {
             assertThat(restricted.get("sessions").toString()).contains(session, "合成原文一");
             assertThat(restrictedAccess.history(owner,session).get(0))
                     .containsEntry("content", "合成原文一").containsEntry("reply", "合成原答复");
-            db.update("UPDATE wf_assistant_session SET revoked_at=CURRENT_TIMESTAMP(6) WHERE session_id=?", session);
+            assertThatThrownBy(()->access.renameSession(owner+1,session,"越权"))
+                    .isInstanceOf(org.springframework.web.server.ResponseStatusException.class);
+            assertThatThrownBy(()->access.deleteSession(owner+1,session))
+                    .isInstanceOf(org.springframework.web.server.ResponseStatusException.class);
+            assertThat(access.deleteSession(owner,session)).isFalse();
+            access.acceptResult(second,second.eventId()+"/reply","合成第二次答复");
+            access.renameSession(owner,session,"新的标题");
+            assertThat(access.conversationOverview(owner).get("sessions").toString()).contains("新的标题");
+            assertThat(access.history(owner,session).get(0)).containsEntry("content","合成原文一");
+            assertThat(access.deleteSession(owner,session)).isTrue();
             assertThat(access.conversationOverview(owner).get("sessions")).isEqualTo(java.util.List.of());
+            assertThat(access.sessions(owner)).containsExactly(empty);
+            assertThat(access.received(first)).isTrue();
+            assertThatThrownBy(()->access.assign(login,null,input,"合成原文一"))
+                    .isInstanceOf(org.springframework.web.server.ResponseStatusException.class);
+            assertThatThrownBy(()->access.history(owner,session)).isInstanceOf(org.springframework.web.server.ResponseStatusException.class);
             assertThatThrownBy(()->access.history(owner+1,session)).isInstanceOf(org.springframework.web.server.ResponseStatusException.class);
             verify(tokens,never()).createToken(any());
             status.setRollbackOnly();

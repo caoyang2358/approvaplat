@@ -40,20 +40,20 @@ try {
   const events = []
   let readPair
   if (mode === 'Conversation') {
-    const newSession = page.waitForResponse(r => r.request().method() === 'POST' && r.url().endsWith('/assistant/sessions'))
     await page.locator('.new-chat').click()
-    sessionId = (await (await newSession).json()).sessionId
-    assert.match(sessionId, /^[a-f0-9-]{36}$/)
-    await expect(page.locator('.history-item[aria-current="true"]')).toContainText('新对话')
+    await expect(page.locator('.welcome')).toBeVisible()
+    await expect(page.locator('.history-item[aria-current="true"]')).toHaveCount(0)
     for (const [index, input] of [
       '请查一下我能发起的流程，按名称查询“合成审批演示流程”。',
       '刚才查到的流程叫什么？请回顾上一次的结果。',
     ].entries()) {
       await page.getByRole('textbox', { name: '给审批助手的消息' }).fill(input)
       const accepted = page.waitForResponse(r => r.request().method() === 'POST' &&
-        r.url().endsWith('/assistant/sessions/' + sessionId + '/messages'))
+        r.url().endsWith(index === 0 ? '/assistant/sessions/messages' : '/assistant/sessions/' + sessionId + '/messages'))
       await page.getByRole('button', { name: '发送', exact: true }).click()
       const event = await (await accepted).json()
+      if (index === 0) sessionId = event.sessionId
+      assert.match(sessionId, /^[a-f0-9-]{36}$/)
       assert.equal(event.sessionId, sessionId)
       events.push(event.eventId)
       await expect(page.locator('.assistant-message .reply-body').nth(index)).toContainText('合成审批演示流程', { timeout: 185_000 })

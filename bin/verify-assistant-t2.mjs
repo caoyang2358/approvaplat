@@ -224,12 +224,8 @@ async function verify(employees, sample, admin, round) {
         page.locator('button.login-button').click(),
       ])
       await page.getByRole('navigation', { name: '快捷入口' }).getByRole('link', { name: '审批助手' }).click()
-      await Promise.all([
-        page.waitForResponse(
-          (r) => r.request().method() === 'POST' && r.url().endsWith('/assistant/sessions')
-        ),
-        page.getByRole('button', { name: '新建会话' }).click(),
-      ])
+      await page.getByRole('button', { name: '新建会话' }).click()
+      await expect(page.locator('.welcome')).toBeVisible()
       const box = page.getByRole('textbox', { name: '给审批助手的消息' })
       const readTrace = () =>
         readFileSync(gate + '/reads.jsonl', 'utf8')

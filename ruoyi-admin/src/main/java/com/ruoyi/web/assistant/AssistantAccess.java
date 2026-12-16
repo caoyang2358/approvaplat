@@ -108,12 +108,25 @@ public class AssistantAccess {
     static ResponseStatusException denied() { return new ResponseStatusException(HttpStatus.FORBIDDEN); }
 
     public String createSession(long owner) {
+        return createSession(owner, null);
+    }
+
+    private String createSession(long owner, String firstInput) {
         for (int attempt=0; attempt<4; attempt++) {
             String id = IdUtils.randomUUID();
             try {
-                db.update("INSERT INTO wf_assistant_session(session_id,owner_id) VALUES(?,?)", id, owner);
+                db.update("INSERT INTO wf_assistant_session(session_id,owner_id,first_input_id) VALUES(?,?,?)",
+                        id, owner, firstInput);
                 return id;
             } catch (DuplicateKeyException collision) {
+                // A lost first response leaves the caller with only its original input ID.
+                if (firstInput != null) {
+                    var existing = db.queryForList("""
+                            SELECT session_id FROM wf_assistant_session
+                            WHERE owner_id=? AND first_input_id=? FOR UPDATE
+                            """, String.class, owner, firstInput);
+                    if (!existing.isEmpty()) return existing.get(0);
+                }
                 if (attempt == 3) throw collision;
             }
         }
@@ -128,8 +141,8 @@ public class AssistantAccess {
     @Transactional
     public Delivery assign(LoginUser login, String session, String input, String text) {
         String kind = text == null ? TOOL : TEXT;
-        var owners = db.queryForList("SELECT owner_id FROM wf_assistant_session WHERE session_id=? AND revoked_at IS NULL FOR UPDATE", Long.class, session);
-        if (!owners.equals(List.of(login.getUserId()))) throw denied();
+        if (session == null) session = createSession(login.getUserId(), input);
+        lockSession(login.getUserId(), session);
         var previous = db.queryForList("SELECT event_id,login_ref,event_kind,input_text FROM wf_assistant_event WHERE session_id=? AND input_id=?", session, input);
         if (!previous.isEmpty()) {
             var row = previous.get(0);
@@ -218,17 +231,43 @@ public class AssistantAccess {
                 String.class,owner);
     }
 
+    private void lockSession(long owner, String session) {
+        var owners = db.queryForList("SELECT owner_id FROM wf_assistant_session WHERE session_id=? AND revoked_at IS NULL FOR UPDATE",
+                Long.class, session);
+        if (!owners.equals(List.of(owner))) throw denied();
+    }
+
+    @Transactional
+    public void renameSession(long owner, String session, String title) {
+        lockSession(owner, session);
+        db.update("UPDATE wf_assistant_session SET title=? WHERE session_id=?", title, session);
+    }
+
+    @Transactional
+    public boolean deleteSession(long owner, String session) {
+        // Admission and revocation lock the same row. Never strand queued or running work.
+        lockSession(owner, session);
+        if (!db.queryForList("""
+                SELECT event_id FROM wf_assistant_event WHERE session_id=? AND closed_at IS NULL LIMIT 1
+                """, String.class, session).isEmpty()) return false;
+        db.update("UPDATE wf_assistant_session SET revoked_at=CURRENT_TIMESTAMP(6) WHERE session_id=?", session);
+        return true;
+    }
+
     Map<String,Object> conversationOverview(long owner) {
         if (permissions.loadIdentity(owner) == null) throw denied();
         boolean modelAllowed = modelDataAllowed(owner);
         var conversations = db.queryForList("""
                 SELECT s.session_id AS sessionId, s.created_at AS createdAt,
-                       LEFT(e.input_text, 48) AS title
+                       COALESCE(s.title, LEFT(first_msg.input_text, 48)) AS title,
+                       (SELECT CAST(UNIX_TIMESTAMP(MAX(CASE WHEN e.result_text IS NULL THEN e.delivered_at
+                                                         ELSE e.closed_at END)) * 1000 AS SIGNED)
+                          FROM wf_assistant_event e WHERE e.session_id=s.session_id AND e.event_kind=?) AS lastActivityAt
                 FROM wf_assistant_session s
-                LEFT JOIN wf_assistant_event e ON e.session_id=s.session_id AND e.session_seq=1
+                JOIN wf_assistant_event first_msg ON first_msg.session_id=s.session_id AND first_msg.session_seq=1
                 WHERE s.owner_id=? AND s.revoked_at IS NULL
-                ORDER BY s.created_at DESC, s.session_id
-                """, owner);
+                ORDER BY lastActivityAt DESC, s.session_id
+                """, TEXT, owner);
         return Map.of("assistantAvailable", true, "modelUseAllowed", modelAllowed,
                 "modelUseReason", modelPolicyReason(modelAllowed), "sessions", conversations);
     }
