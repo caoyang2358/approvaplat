@@ -31,7 +31,7 @@ async function browserCheck(user, api, rows) {
     const say = async (content) => {
       await page.locator('textarea').fill(content)
       await page.locator('button.send').click()
-      const reply = page.locator('.assistant-message p').nth(count++)
+      const reply = page.locator('.assistant-message .reply-body').nth(count++)
       await expect(reply).toBeVisible()
       await expect(reply).not.toHaveText('正在处理…', { timeout: 205000 })
       console.log(JSON.stringify({ content, reply: await reply.innerText() }))

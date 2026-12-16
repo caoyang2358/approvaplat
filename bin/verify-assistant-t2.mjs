@@ -247,12 +247,12 @@ async function verify(employees, sample, admin, round) {
           page.getByRole('button', { name: '发送', exact: true }).click(),
         ])
         uiSession = (await accepted.json()).sessionId
-        const item = page.locator('.conversation li').nth(i).locator('p').last()
+        const item = page.locator('.conversation > li').nth(i).locator('.reply-body')
         await expect(item).toContainText('合成差旅报销', { timeout: 185000 })
       }
       await page.reload()
-      await expect(page.locator('.conversation li')).toHaveCount(2)
-      await expect(page.locator('.conversation li').last()).toContainText('合成差旅报销')
+      await expect(page.locator('.conversation > li')).toHaveCount(2)
+      await expect(page.locator('.conversation > li').last()).toContainText('合成差旅报销')
       const observed = readTrace().slice(previousReads)
       const expense = sample.models.find((m) => m.key.endsWith('_expense'))
       assert.ok(
@@ -260,7 +260,7 @@ async function verify(employees, sample, admin, round) {
       )
       evidence.push({
         uiReadTrace: observed,
-        uiResults: await page.locator('.conversation .assistant-message p').allTextContents(),
+        uiResults: await page.locator('.conversation .reply-body').allTextContents(),
       })
       const snap = head(uiSession)
       assert.equal(snap.threadId, uiSession)
@@ -298,7 +298,7 @@ async function verify(employees, sample, admin, round) {
         await expect(page.getByRole('status').filter({ hasText: '发送确认尚未收到' })).toBeVisible()
         await page.unroute('**/messages', dropReply)
         await page.reload()
-        const line = page.locator('.conversation li').nth(2).locator('p').last()
+        const line = page.locator('.conversation > li').nth(2).locator('.reply-body')
         await expect(line).toContainText(/申请|报销/, { timeout: 185000 })
         await box.fill(question)
         const retry = page.waitForResponse(
@@ -311,7 +311,7 @@ async function verify(employees, sample, admin, round) {
         assert.equal(ended.state.messages.filter((m) => m.id === lost.eventId).length, 1)
         await box.fill('新的一笔也已经回来了，请按名称查询“合成差旅报销”。')
         await send.click()
-        await expect(page.locator('.conversation li').nth(3).locator('p').last()).toContainText(
+        await expect(page.locator('.conversation > li').nth(3).locator('.reply-body')).toContainText(
           '合成差旅报销',
           { timeout: 185000 }
         )

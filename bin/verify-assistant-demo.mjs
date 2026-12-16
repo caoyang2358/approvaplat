@@ -56,11 +56,11 @@ try {
       const event = await (await accepted).json()
       assert.equal(event.sessionId, sessionId)
       events.push(event.eventId)
-      await expect(page.locator('.assistant-message p').nth(index)).toContainText('合成审批演示流程', { timeout: 185_000 })
+      await expect(page.locator('.assistant-message .reply-body').nth(index)).toContainText('合成审批演示流程', { timeout: 185_000 })
     }
     await page.reload()
-    await expect(page.locator('.assistant-message p')).toHaveCount(2)
-    await expect(page.locator('.assistant-message p').last()).toContainText('合成审批演示流程')
+    await expect(page.locator('.assistant-message .reply-body')).toHaveCount(2)
+    await expect(page.locator('.assistant-message .reply-body').last()).toContainText('合成审批演示流程')
     const snapshot = JSON.parse(execFileSync('.local/t1-venv/Scripts/python.exe', [
       '-m', 'assistant.tests.read_thread_evidence', '.local/assistant-t1/fixture.sqlite', sessionId,
     ], { encoding: 'utf8', env: { ...process.env, PYTHONUTF8: '1' } }))
