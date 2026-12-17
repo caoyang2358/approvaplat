@@ -27,3 +27,7 @@ create table wf_process_draft (
   create_time timestamp(3) not null,
   update_time timestamp(3) not null
 );
+
+CREATE TABLE IF NOT EXISTS wf_assistant_review (
+ draft_id VARCHAR(36), operation_id VARCHAR(36), invalidated_at TIMESTAMP, consumed_at TIMESTAMP
+);

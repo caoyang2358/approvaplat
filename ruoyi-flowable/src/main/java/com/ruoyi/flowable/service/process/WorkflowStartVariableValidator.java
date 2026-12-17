@@ -958,7 +958,7 @@ public class WorkflowStartVariableValidator
      * @param value Object，待判断的规范化变量值
      * @return boolean，null、空白文本、空集合或空对象返回 true
      */
-    private boolean isEmptyValue(Object value)
+    boolean isEmptyValue(Object value)
     {
         return value == null
                 || (value instanceof String text && text.isBlank())

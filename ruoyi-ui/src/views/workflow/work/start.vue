@@ -14,6 +14,9 @@
         </div>
       </div>
       <div class="process-start-page__actions">
+        <router-link v-if="draftId" :to="{ path: '/assistant', query: { checkDraft: draftId } }" target="_blank">
+          核对助手提交
+        </router-link>
         <el-button
           v-if="draftId"
           type="danger"

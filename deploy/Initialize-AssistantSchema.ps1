@@ -43,3 +43,10 @@ $history = Invoke-ContainerSql "SELECT COUNT(*) FROM information_schema.columns 
 if ($history -eq '0') {
     Invoke-ContainerSql (Get-Content -LiteralPath (Join-Path $root 'sql/flowable/business/8.0.10__assistant_history.sql') -Raw) | Out-Null
 } elseif ($history -ne '2') { throw 'Assistant history migration is incomplete.' }
+
+$review = Invoke-ContainerSql "SELECT COUNT(*) FROM information_schema.columns WHERE table_schema=DATABASE() AND table_name='wf_assistant_event' AND column_name IN ('presentation_id','click_feedback')"
+if ($review -eq '0') {
+    Invoke-ContainerSql (Get-Content -LiteralPath (Join-Path $root 'sql/flowable/business/8.0.11__assistant_review.sql') -Raw) | Out-Null
+} elseif ($review -ne '2') { throw 'Assistant review migration is incomplete.' }
+$reviewTables = Invoke-ContainerSql "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema=DATABASE() AND table_name IN ('wf_assistant_review','wf_assistant_review_presentation','wf_assistant_submission_operation')"
+if ($reviewTables -ne '3') { throw 'Review data tables are incomplete. Restore authoritative records before enabling submission.' }

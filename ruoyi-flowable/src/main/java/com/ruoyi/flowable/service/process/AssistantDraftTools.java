@@ -115,6 +115,11 @@ public class AssistantDraftTools {
     }
 
     public Map<String,Object> write(Request request) {
+        return write(request, actor -> apply(actor,request.tool(),request.args()));
+    }
+
+    public Map<String,Object> write(Request request,
+            java.util.function.Function<WorkflowCurrentIdentity,Map<String,Object>> action) {
         return engine.writeAsCurrentUser(actor -> {
             long owner = Long.parseLong(actor.userId());
             try {
@@ -128,7 +133,7 @@ public class AssistantDraftTools {
             }
             Map<String,Object> result;
             try {
-                result = apply(actor,request.tool(),request.args());
+                result = action.apply(actor);
             } catch (ServiceException failure) {
                 // Only domain rejections before any draft effect can close this key.
                 result = rejection(request.tool(),failure);
@@ -187,6 +192,7 @@ public class AssistantDraftTools {
             return null;
         }
         return switch (code) {
+            case "REVIEW_CONTENT_UNAVAILABLE" -> error(code,"无法完整核实申请内容或附件，请通过原平台检查");
             case "DRAFT_NOT_FOUND" -> error(code,"没有找到可操作的本人草稿");
             case "DRAFT_STATE_CONFLICT" -> error(code,"当前草稿状态不允许修改");
             case "DRAFT_VERSION_CONFLICT" -> error(code,"草稿版本已变化，本次修改未保存");
@@ -199,7 +205,7 @@ public class AssistantDraftTools {
             case "FORM_UNSUPPORTED" -> error(code,"暂时无法完整描述表单");
             case "STARTER_SELECTION_REQUIRED" -> error(code,"这个流程需要发起时手动选择审批人员，本期助手暂不支持");
             default -> Integer.valueOf(400).equals(failure.getCode())
-                    ? error(tool.equals("describe_start_form") || tool.equals("read_my_draft")
+                    ? error(tool.equals("prepare_review") || tool.equals("describe_start_form") || tool.equals("read_my_draft")
                         ? "INVALID_ARGUMENT" : "FIELD_INVALID","请检查字段、值类型和可写范围") : null;
         };
     }

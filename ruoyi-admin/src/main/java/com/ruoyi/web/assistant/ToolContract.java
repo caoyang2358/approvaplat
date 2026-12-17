@@ -20,7 +20,7 @@ record ToolContract(McpSchema.Tool tool, Map<String,Object> advertised, int vers
             REVISION="com.approvaplat/catalogRevision";
 
     static final Set<String> PUBLISHED = Set.of(AssistantAccess.TOOL, "describe_start_form", "list_my_drafts",
-            "read_my_draft", "create_draft", "patch_draft");
+            "read_my_draft", "create_draft", "patch_draft", "prepare_review", "submit_reviewed", "get_submission_result");
 
     static List<ToolContract> load(ObjectMapper json) throws Exception {
         var resource = new ClassPathResource("assistant/tool-contracts.json");

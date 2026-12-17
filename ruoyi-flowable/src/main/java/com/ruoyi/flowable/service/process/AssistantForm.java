@@ -95,6 +95,45 @@ final class AssistantForm {
         return view;
     }
 
+    List<Map<String,String>> reviewFields(Map<String,Object> values, List<Map<String,Object>> display) {
+        var missing = new ArrayList<Map<String,String>>();
+        var remaining = new HashSet<>(values.keySet());
+        for (var f : fields) {
+            String key = f.spec.name(), label = f.node.path("label").asString("");
+            var value = values.get(key);
+            boolean supplied = remaining.remove(key);
+            boolean upload = f.spec.type()==FieldType.UPLOAD_LIST;
+            if (label.isBlank()) label = key;
+            if (f.spec.required() && validator.isEmptyValue(value))
+                missing.add(Map.of("code",upload ? "REQUIRED_ATTACHMENT" : "REQUIRED_FIELD",
+                        "reason","请补充" + label,"field",key));
+            if (upload) {
+                if (value!=null && !(value instanceof List<?> ids && ids.isEmpty())) throw incomplete();
+                continue;
+            }
+            if (!Objects.equals(value, f.safeValue(value))) throw incomplete();
+            var hints = f.hints(false,value);
+            if (value!=null && f.node.path("options").isArray() && !validator.isEmptyValue(value)
+                    && !hints.containsKey("options")) throw unsupported();
+            var item = new LinkedHashMap<String,Object>();
+            item.put("key",key);
+            item.put("label",label);
+            Object shown = value instanceof Number ? value.toString() : value;
+            if (!supplied) shown = "（未填写）";
+            else if (!hints.isEmpty() && value!=null)
+                shown = JSON.writeValueAsString(Map.of("值",value,"说明",hints));
+            item.put("displayValue",shown);
+            display.add(item);
+        }
+        if (!remaining.isEmpty()) throw incomplete();
+        return missing;
+    }
+
+    static ServiceException incomplete() {
+        return new ServiceException("无法完整核实申请内容或附件，请在原平台检查",409)
+                .setSubCode("REVIEW_CONTENT_UNAVAILABLE");
+    }
+
     private static ServiceException unsupported() {
         return new ServiceException("表单无法完整投影",400).setSubCode("FORM_UNSUPPORTED");
     }

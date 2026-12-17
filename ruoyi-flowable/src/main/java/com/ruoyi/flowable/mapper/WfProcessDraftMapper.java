@@ -10,6 +10,14 @@ import com.ruoyi.flowable.domain.WfProcessDraft;
  */
 public interface WfProcessDraftMapper
 {
+    /** Called under the owned draft lock. Expiration alone never clears an open reservation. */
+    @org.apache.ibatis.annotations.Select("""
+            SELECT operation_id FROM wf_assistant_review
+            WHERE draft_id=#{draftId} AND operation_id IS NOT NULL
+              AND invalidated_at IS NULL AND consumed_at IS NULL FOR UPDATE
+            """)
+    String openSubmission(@Param("draftId") String draftId);
+
     /**
      * 锁定指定部署的一条活动草稿引用，并通过当前读覆盖可重复读旧快照。
      *

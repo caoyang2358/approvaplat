@@ -3,6 +3,7 @@ from __future__ import annotations
 import copy
 import hashlib
 import json
+from pathlib import Path
 from dataclasses import dataclass
 from typing import Any
 from urllib.parse import unquote
@@ -26,6 +27,29 @@ class CatalogEntry:
     model_input: dict[str, Any]
     digest: str
     revision: str
+
+
+LOCAL = "handle_review_request"
+_LOCAL_SPEC = json.loads((Path(__file__).resolve().parents[1] /
+    "docs/specs/travel-expense-assistant/handle-review-request.contract.json").read_text(encoding="utf-8"))
+
+
+def local_control(policy, catalog):
+    if "get_submission_result" not in catalog or "get_submission_result" not in policy["allowedMcp"]:
+        return None
+    permitted = policy.get("allowedPurposes", [])
+    purposes = [p for p in ("check_submission", "resume_fields", "resume_review")
+                if p in permitted and (p == "check_submission" or "review-actions" in policy.get("controlEndpoints", []))]
+    if not purposes:
+        return None
+    schema = copy.deepcopy(_LOCAL_SPEC["modelInputSchema"])
+    schema["properties"]["purpose"]["enum"] = purposes
+    schema.pop("if")
+    schema.pop("then")
+    description = "仅限员工明确要求且目标确定。含糊先澄清，不提供提交授权。" + "".join(
+        p + " " + _LOCAL_SPEC["purposes"][p] for p in purposes)
+    return CatalogEntry(LOCAL, "harness_local", "local", description, {}, {}, schema,
+                        ToolRegistry._fingerprint(schema), _LOCAL_SPEC["decision"])
 
 
 class ToolRegistry:
@@ -162,7 +186,7 @@ class ToolRegistry:
                 ToolRegistry._normalize(child)
 
     def discover(self, server_tools: list[dict[str, Any]], revision: str,
-                 auth_ref: str) -> list[CatalogEntry]:
+                 auth_ref: str, *, internal=False) -> list[CatalogEntry]:
         if not isinstance(revision, str) or not revision:
             raise CatalogError("Remote catalog revision is missing")
         remote: dict[str, dict[str, Any]] = {}
@@ -173,7 +197,7 @@ class ToolRegistry:
             remote[name] = tool
         result = []
         for name, tool in self._contract.items():
-            if tool["access"] == "internal":
+            if internal is not None and (tool["access"] == "internal") != internal:
                 continue
             found = remote.get(name)
             if found is None:

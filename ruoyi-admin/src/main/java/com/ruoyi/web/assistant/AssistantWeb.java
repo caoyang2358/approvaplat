@@ -18,6 +18,9 @@ import java.util.Map;
 import java.util.UUID;
 import javax.net.ssl.SSLContext;
 import com.ruoyi.flowable.service.process.AssistantDraftTools;
+import com.ruoyi.flowable.service.process.AssistantReviewService;
+import com.ruoyi.flowable.service.process.AssistantSubmissionService;
+import com.ruoyi.common.exception.ServiceException;
 import javax.net.ssl.TrustManagerFactory;
 import jakarta.servlet.http.HttpServletRequest;
 import org.slf4j.Logger;
@@ -38,13 +41,18 @@ public class AssistantWeb {
     private static final Logger log = LoggerFactory.getLogger(AssistantWeb.class);
     private final AssistantAccess access;
     private final AssistantDraftTools drafts;
+    private final AssistantReviewService reviews;
+    private final AssistantSubmissionService submissions;
     private final ObjectMapper json;
     private final URI receiver;
     private final String key;
     private final HttpClient http;
-    AssistantWeb(AssistantAccess access,AssistantDraftTools drafts,ObjectMapper json,@Value("${assistant.receiver}") URI receiver,
+    AssistantWeb(AssistantAccess access,AssistantDraftTools drafts,AssistantReviewService reviews,
+            AssistantSubmissionService submissions,ObjectMapper json,@Value("${assistant.receiver}") URI receiver,
             @Value("${assistant.delivery-key}") String key,
             @Value("${assistant.receiver-ca-file}") String receiverCaFile) {
+        this.reviews=reviews;
+        this.submissions=submissions;
         this.drafts=drafts;
         if (!"https".equals(receiver.getScheme()) || receiver.getHost()==null
                 || !List.of("127.0.0.1","localhost","::1").contains(receiver.getHost())
@@ -110,7 +118,62 @@ public class AssistantWeb {
 
     @GetMapping("/assistant/sessions/{sessionId}/messages")
     public List<Map<String,Object>> history(@PathVariable UUID sessionId) {
-        return access.history(SecurityUtils.getUserId(),sessionId.toString());
+        long owner=SecurityUtils.getUserId();
+        var messages=access.history(owner,sessionId.toString());
+        var scope=access.current(owner);
+        if (scope.contains("read_my_draft"))
+            reviews.attachCards(owner,sessionId.toString(),messages,scope.contains("prepare_review"));
+        return messages;
+    }
+
+    @PostMapping("/assistant/sessions/{session}/reviews/{review}/present")
+    @org.springframework.transaction.annotation.Transactional
+    public Map<String,Object> present(@PathVariable UUID session,@PathVariable UUID review,@RequestBody EmployeeQuery input) {
+        long owner=SecurityUtils.getUserId();
+        access.lockSession(owner,session.toString());
+        if (!access.current(owner).contains("read_my_draft") || input.inputId()==null) throw AssistantAccess.denied();
+        return reviews.present(owner,session.toString(),review.toString(),input.inputId().toString());
+    }
+
+    public record ClickInput(UUID presentationEventId,UUID inputId) {}
+
+    @PostMapping("/assistant/sessions/{session}/reviews/{review}/click")
+    public JsonNode click(@PathVariable UUID session,@PathVariable UUID review,@RequestBody ClickInput input) {
+        if (input.inputId()==null || input.presentationEventId()==null) throw AssistantAccess.denied();
+        var login=SecurityUtils.getLoginUser();
+        var click=new AssistantSubmissionService.Click(session.toString(),review.toString(),
+                input.presentationEventId().toString(),input.inputId().toString());
+        var registered=access.click(login,click,submissions);
+        var d=new AssistantAccess.Delivery(registered.event(),click.session(),AssistantAccess.CLICK);
+        JsonNode feedback=json.valueToTree(Map.of("outcome","pending"));
+        if (!registered.first()) return feedback;
+        try {
+            var request=HttpRequest.newBuilder(receiver).timeout(Duration.ofSeconds(40))
+                    .header("Content-Type","application/json").header("X-Approva-Service-Key",key)
+                    .POST(HttpRequest.BodyPublishers.ofByteArray(json.writeValueAsBytes(d))).build();
+            var reply=http.send(request,HttpResponse.BodyHandlers.ofByteArray());
+            if (reply.statusCode()==200 && access.verify(d.eventId(),d.sessionId(),false).tools().contains("get_submission_result"))
+                feedback=json.readTree(reply.body());
+        } catch (java.io.IOException failure) {
+            log.warn("click delivery uncertain event={}",d.eventId());
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+        } finally {
+            access.feedback(d,json.writeValueAsString(feedback));
+        }
+        return feedback;
+    }
+
+    @PostMapping("/internal/assistant/claim")
+    public Map<String,Object> claim(HttpServletRequest req,@RequestBody Reference ref) {
+        var actor=bound(req,ref);
+        if (!AssistantAccess.CLICK.equals(actor.delivery().eventKind())) throw AssistantAccess.denied();
+        return submissions.claim(actor.employee().getUserId(),ref.sessionId(),ref.eventId());
+    }
+
+    @ExceptionHandler(ServiceException.class)
+    ResponseEntity<Map<String,String>> reviewFailure(ServiceException failure) {
+        return ResponseEntity.status(409).body(Map.of("message","该申请已变化、已提交或不可用，请核对原申请。"));
     }
 
     public record TextInput(UUID inputId,String content) {
@@ -226,13 +289,43 @@ public class AssistantWeb {
         return Map.of("received",access.received(bound(req,ref).delivery()));
     }
 
+    public record Locate(String eventId,String sessionId,UUID draftId,UUID reviewId,boolean openOnly) {}
+    @PostMapping("/internal/assistant/operation-binding")
+    public Map<String,Object> locate(HttpServletRequest req,@RequestBody Locate input) {
+        var ctx=bound(req,new Reference(input.eventId(),input.sessionId()));
+        if (!ctx.purposes().contains("check_submission") || input.draftId()==null) throw AssistantAccess.denied();
+        return submissions.locate(ctx.employee().getUserId(),input.draftId().toString(),
+                input.reviewId()==null?null:input.reviewId().toString(),input.openOnly());
+    }
+
+    @PostMapping("/internal/assistant/events/{event}/review-actions")
+    public Map<String,Object> close(HttpServletRequest req,@PathVariable String event,@RequestBody WriteLookup input) {
+        var ctx=bound(req,new Reference(input.eventId(),input.sessionId()));
+        var args=input.request();
+        if (!event.equals(input.eventId()) || !event.equals(input.inputEventId()) || !"handle_review_request".equals(input.tool())
+                || !ctx.purposes().contains(args.get("purpose")) || "check_submission".equals(args.get("purpose"))
+                || !args.keySet().equals(java.util.Set.of("purpose","draftId","reviewId","operationId","requestKey","callId"))
+                || args.values().stream().anyMatch(v -> !(v instanceof String s) || s.isBlank())) throw AssistantAccess.denied();
+        var employee=ctx.employee();
+        var auth=new org.springframework.security.authentication.UsernamePasswordAuthenticationToken(
+                employee,null,employee.getAuthorities());
+        var security=org.springframework.security.core.context.SecurityContextHolder.getContext();
+        security.setAuthentication(auth);
+        try {
+            var perms=employee.getPermissions();
+            return submissions.close(new AssistantDraftTools.Request(input.sessionId(),event,input.tool(),args),
+                    perms.contains("*:*:*") || perms.contains("workflow:process:query"));
+        } finally { security.setAuthentication(null); }
+    }
+
     public record WriteLookup(String eventId,String sessionId,String inputEventId,String tool,Map<String,Object> request) {}
 
     @PostMapping("/internal/assistant/write-receipt")
     public Map<String,Object> writeReceipt(HttpServletRequest req,@RequestBody WriteLookup input) {
         var actor=bound(req,new Reference(input.eventId(),input.sessionId()));
-        if (!java.util.Set.of("create_draft","patch_draft").contains(input.tool())
-                || !actor.tools().contains(input.tool()) || !(input.request().get("requestKey") instanceof String))
+        boolean allowed="handle_review_request".equals(input.tool()) ? actor.purposes().contains(input.request().get("purpose"))
+                : java.util.Set.of("create_draft","patch_draft","prepare_review").contains(input.tool()) && actor.tools().contains(input.tool());
+        if (!allowed || !(input.request().get("requestKey") instanceof String))
             throw AssistantAccess.denied();
         return drafts.receipt(actor.employee().getUserId(),new AssistantDraftTools.Request(
                 input.sessionId(),input.inputEventId(),input.tool(),input.request()));

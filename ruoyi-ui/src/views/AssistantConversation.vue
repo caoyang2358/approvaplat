@@ -56,6 +56,7 @@
                   <AssistantMarkdown v-if="event.reply" :text="event.reply" />
                   <p v-else-if="event.closed" class="muted">本轮已结束，当前没有可显示的答复。</p>
                   <p v-else class="waiting" role="status"><el-icon class="is-loading"><Loading /></el-icon>正在处理…</p>
+                  <ReviewCard v-for="card in event.cards" :key="card.content.reviewId" :session="selected" :card="card" />
                 </div>
               </div>
             </li>
@@ -109,7 +110,7 @@
               <small>{{ prompt.text }}</small>
             </button>
           </div>
-          <p v-if="canCompose && modelUseAllowed" class="hint">请核对关键信息，正式提交请在原平台操作。</p>
+          <p v-if="canCompose && modelUseAllowed" class="hint">请核对完整审阅卡。只有本人点击“确认提交”才会正式发起审批。</p>
         </footer>
       </div>
     </section>
@@ -124,11 +125,13 @@ import {
 } from '@element-plus/icons-vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { useMediaQuery, useTextareaAutosize } from '@vueuse/core'
+import ReviewCard from './assistant/ReviewCard.vue'
 import AssistantMarkdown from './assistant/AssistantMarkdown.vue'
 import request from '@/utils/request'
 import useUserStore from '@/store/modules/user'
 
 const user = useUserStore()
+const recoveryDraft = useRoute().query.checkDraft
 const sessions = ref([]), selected = ref(null), events = ref([])
 const assistantAvailable = ref(false), modelUseAllowed = ref(false), modelUseReason = ref('')
 const loading = ref(true), reading = ref(false), sending = ref(false)
@@ -225,6 +228,10 @@ async function reload() {
     modelUseReason.value = info.modelUseReason || ''
     sessions.value = info.sessions
     // 空字符串表示主动进入新对话，轮询和重新聚焦不能将它切回旧会话。
+    if (selected.value === null && typeof recoveryDraft === 'string' && /^[a-f0-9-]{36}$/.test(recoveryDraft)) {
+      setSelection('')
+      draft.value = '请只核对这份草稿的提交结果，草稿 ID ' + recoveryDraft
+    }
     const prior = selected.value ?? sessionStorage.getItem(storageKey()) ?? sessions.value[0]?.sessionId
     const id = sessions.value.some(s => s.sessionId === prior) ? prior : ''
     if (id !== selected.value) setSelection(id)

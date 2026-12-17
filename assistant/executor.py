@@ -5,7 +5,10 @@ from uuid import uuid4
 
 from jsonschema import FormatChecker, ValidationError, validate
 
-DRAFT_WRITES = {"create_draft", "patch_draft"}
+from .registry import LOCAL
+
+
+DRAFT_WRITES = {"create_draft", "patch_draft", "prepare_review"}
 
 
 def observations_before(history, proposal):
@@ -40,6 +43,21 @@ def source_error(call, history, proposal):
             return "UNVERIFIED_PROCESS"
         if "files" in args:
             return "NO_VERIFIED_UPLOAD"
+    elif name == LOCAL:
+        content = next(m["content"] for m in reversed(history) if m["role"] == "user")
+        if not any(r.get("draftId") == args["draftId"] and
+                   ("reviewId" not in args or args["reviewId"] == r.get("reviewId")) for r in observations):
+            if args["draftId"] not in content or args.get("reviewId", "") not in content:
+                return "UNVERIFIED_TARGET"
+        targets = [c["args"] for c in proposal["toolCalls"] if c["name"] == LOCAL
+                   and c["args"].get("draftId") == args["draftId"]]
+        if len(targets) > 1:
+            return "AMBIGUOUS_TARGET"
+    elif name == "prepare_review":
+        if args.get("exclusions"):
+            return "NO_VERIFIED_UPLOAD"
+        if not any((args["draftId"], args["expectedRevision"]) == (r.get("draftId"), r.get("revision")) for r in observations):
+            return "UNVERIFIED_REVISION"
     elif name == "patch_draft":
         change = args["changes"]
         if set(change.get("fields", {})).intersection(change.get("clearFields", [])):
@@ -60,7 +78,7 @@ def pending_write(history, receipts, observations, call):
             if "writeBinding" not in old:
                 continue
             original = old["writeBinding"]["request"]
-            if old["name"] == "patch_draft" and args.get("draftId") == original["draftId"]:
+            if old["name"] in ("patch_draft", "prepare_review", LOCAL) and args.get("draftId") == original["draftId"]:
                 return old
             if old["name"] == "create_draft" and (
                 call["name"] == "list_my_drafts"
@@ -77,7 +95,7 @@ def prepare(call, proposal, entry, event, history=()):
     except ValidationError:
         return None, "INVALID_ARGUMENTS"
     reason = source_error(call, history, proposal)
-    if reason or entry.access == "agent":
+    if reason or entry.access in ("agent", "local"):
         return None, reason
     if entry.access != "guarded":
         return None, "UNAVAILABLE"
@@ -95,6 +113,9 @@ def prepare(call, proposal, entry, event, history=()):
 def admitted(call, entry, step):
     if entry is None or step["projection"].get(call["name"]) != entry.digest:
         return False
+    if entry.access == "local":
+        return (step["attempt"] == 1 and call["args"]["purpose"] in
+                entry.model_input["properties"]["purpose"]["enum"])
     if entry.access == "agent":
         return "writeBinding" not in call and step["attempt"] == 1
     binding = call.get("writeBinding", {})

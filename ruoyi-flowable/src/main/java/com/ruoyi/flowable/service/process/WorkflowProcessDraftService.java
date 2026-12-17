@@ -387,26 +387,27 @@ public class WorkflowProcessDraftService
                     return submittedView(current);
                 }
                 requireActiveRevision(current, request.expectedVersion());
-                Map<String, List<Long>> memberSelections = normalizeDraftSelections(
-                        readAssignments(current.startMultiInstanceAssignments()),
-                        request.multiInstanceUserIds());
-                // 业务主键只规范化一次；启动结果同时带回唯一一次 schema 校验得到的正式字段。
-                String businessKey = optionalText(request.businessKey(), 255);
-                WorkflowProcessStartService.DraftStartResult started = processStartService
-                        .startDraft(actor, current, businessKey, request.variables(),
-                                memberSelections);
-                requireCas(draftMapper.markSubmitted(normalizedId, ownerUserId,
-                        request.expectedVersion(), started.instance().id(),
-                        writeJson(started.normalizedVariables()), writeJson(memberSelections),
-                        businessKey));
-                return new WorkflowProcessDraftSubmitView(normalizedId, started.instance().id(),
-                        started.instance().processDefinitionId(), current.revisionNo() + 1);
+                return startLocked(actor,current,request);
             });
         }
         catch (RuntimeException exception)
         {
             throw classifyWriteConcurrency(exception, VERSION_CONFLICT_SUB_CODE);
         }
+    }
+
+    /** Both callers have validated the owned, locked draft and the exact submission version. */
+    WorkflowProcessDraftSubmitView startLocked(WorkflowCurrentIdentity actor,WfProcessDraft current,
+            WorkflowProcessDraftSubmitRequest request) {
+        var members = normalizeDraftSelections(readAssignments(current.startMultiInstanceAssignments()),
+                request.multiInstanceUserIds());
+        String key = optionalText(request.businessKey(),255);
+        var started = processStartService.startDraft(actor,current,key,request.variables(),members);
+        requireCas(draftMapper.markSubmitted(current.draftId(),current.ownerUserId(),
+                request.expectedVersion(),started.instance().id(),writeJson(started.normalizedVariables()),
+                writeJson(members),key));
+        return new WorkflowProcessDraftSubmitView(current.draftId(),started.instance().id(),
+                started.instance().processDefinitionId(),current.revisionNo()+1);
     }
 
     /**
@@ -510,19 +511,21 @@ public class WorkflowProcessDraftService
         }
     }
 
-    /**
-     * 校验草稿仍为活动状态且客户端期望版本与正式 CAS 版本一致。
-     *
-     * @param draft WfProcessDraft，已锁定或当前事务内读取的本人草稿
-     * @param expectedVersion long，客户端最后读取并随请求提交的版本号
-     * @return void，状态或版本不一致时抛出稳定冲突子码
-     */
-    private void requireActiveRevision(WfProcessDraft draft, long expectedVersion)
+    /** Locate the immutable deployment before locking in the same order as manual submission. */
+    WfProcessDraft lockForReview(String id, long owner) {
+        var located = requireOwned(draftMapper.selectOwnedById(id, owner));
+        lockDraftDeployment(requireDraftDeploymentId(located.deploymentId()));
+        return requireOwned(draftMapper.selectOwnedByIdForUpdate(id, owner));
+    }
+
+    void requireActiveRevision(WfProcessDraft draft, long expectedVersion)
     {
         if (draft.draftStatus() != WorkflowProcessDraftStatus.ACTIVE)
         {
             throw conflict("流程申请草稿当前状态不允许操作", "DRAFT_STATE_CONFLICT");
         }
+        if (draftMapper.openSubmission(draft.draftId()) != null)
+            throw conflict("该申请有未决提交。请在审批助手核对提交结果，或明确要求继续修改这份草稿。", "DRAFT_STATE_CONFLICT");
         if (draft.revisionNo() != expectedVersion)
         {
             throw conflict("流程申请草稿已被其他会话更新，请刷新后重试",
@@ -674,7 +677,7 @@ public class WorkflowProcessDraftService
      * @param json String，正式草稿表保存的字段 JSON
      * @return Map&lt;String,Object&gt;，保持原字段顺序的不可变映射
      */
-    private Map<String, Object> readMap(String json)
+    Map<String, Object> readMap(String json)
     {
         try
         {

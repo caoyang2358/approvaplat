@@ -2,6 +2,8 @@
 
 import asyncio
 import logging
+from copy import deepcopy
+from uuid import uuid4
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
@@ -16,6 +18,7 @@ from langgraph.types import Command, Send
 from . import executor
 from .context import POLICY_NOTICE, ModelDataDenied, project
 from .model import CapacityError, request_body
+from .registry import LOCAL, local_control
 from .runtime import Limits, remaining, timeout
 from .state import ApplicationState
 
@@ -53,7 +56,15 @@ class Run:
             if allowed and (self.catalog is None or scope != self.scope):
                 self.catalog = {item.name: item for item in await self.discover()}
                 self.scope = scope
-            return {k: v for k, v in (self.catalog or {}).items() if k in allowed}
+            return self.filtered(policy)
+
+    def filtered(self, policy):
+        catalog = self.catalog or {}
+        visible = {k: v for k, v in catalog.items() if k in policy["allowedMcp"] and v.access != "internal"}
+        control = local_control(policy, catalog)
+        if control:
+            visible[LOCAL] = control
+        return visible
 
 
 def messages(config):
@@ -113,8 +124,39 @@ def require_budget(step, run):
         raise ValueError("Invalid saved execution budget")
 
 
+async def pending_reply(app, saver, session, run):
+    """A trusted click can append a reply, never a user message or another business turn."""
+    from .checkpoint import thread_config
+    from .session import last_observations
+    from langsmith import tracing_context
+
+    config = thread_config(session)
+    with tracing_context(enabled=False):
+        head = await app.aget_state(config)
+        if head.next or not head.values.get("messages"):
+            return
+        step = run.limits.first(run.event, run.delivered, run.expires, await last_observations(saver, head))
+        task = Send("M", {**step, "models": 1, "final": True, "replyOnly": True})
+        await app.ainvoke(Command(goto=task), config, context=run, durability="sync")
+
+
 async def model(step, config: RunnableConfig, runtime: Runtime[Run]):
     run = runtime.context
+    if step.get("replyOnly"):
+        # The Java click record is authoritative. A replay can only finish the reply.
+        content = "本次申请的提交结果待确认，请勿重复提交。可稍后主动核对，也可继续办理其他申请。"
+        if not old_task(config, run) and run.model is not None and step["event"] == run.event:
+            try:
+                async with asyncio.timeout(timeout(step, "model_wait", True)):
+                    if (await run.authorize())["historyAllowed"]:
+                        body = request_body({"messages": [{"role": "system", "content":
+                            "请仅向员工简述以下事实，不承诺自动核对。" + content}]})
+                        answer = await run.model.ask(body, timeout(step, "model_wait", True), run.event + "/reply", set())
+                        if not answer.get("toolCalls"):
+                            content = answer["content"]
+            except Exception as exc:
+                log.warning("click feedback unavailable cause=%s", type(exc).__name__)
+        return finish(step, content)
     if old_task(config, run):
         return finish(step, "上次模型请求未取得完整回复，本轮已停止。")
     require_budget(step, run)
@@ -131,7 +173,8 @@ async def model(step, config: RunnableConfig, runtime: Runtime[Run]):
             current = await run.authorize()
             if not current["historyAllowed"]:
                 raise ModelDataDenied
-            if any(t.name not in current["allowedMcp"] for t in tools):
+            authorized = run.filtered(current)
+            if any(authorized.get(t.name) != t for t in tools):
                 raise PermissionError
             if run.model is None:
                 return finish(step, "模型服务尚未配置凭据，本轮未发送给模型。")
@@ -193,10 +236,21 @@ async def prepare(step, config: RunnableConfig, runtime: Runtime[Run]):
             return go("X", step)
         observations[step["proof"]] = {"status": "UNKNOWN"}
         step = {k: v for k, v in step.items() if k != "proof"}
-    for call in proposal["toolCalls"]:
+    for call in sorted(proposal["toolCalls"], key=lambda c: c["name"] != LOCAL):
         cid = call["id"]
         if cid in receipts or cid in observations:
             continue
+        closing = step.get("closing")
+        if closing and closing["call"] == cid:
+            step = {k: v for k, v in step.items() if k != "closing"}
+            if stop or remaining(step) <= 0:
+                observations[cid] = {"status": "LIMIT"}
+                continue
+            changed = deepcopy(proposal)
+            target = next(c for c in changed["toolCalls"] if c["id"] == cid)
+            target["writeBinding"] = {"inputEventId": run.event, "request": {
+                **call["args"], **closing["target"], "requestKey": str(uuid4()), "callId": cid}}
+            return go("X", step, [changed])
         retry = bool(call.get("writeBinding"))
         reason = None
         if stop or remaining(step) <= 0 or (not retry and step["tools"] >= step["limits"]["tools"]):
@@ -218,6 +272,12 @@ async def prepare(step, config: RunnableConfig, runtime: Runtime[Run]):
             else:
                 history = messages(config)
                 changed, reason = executor.prepare(call, proposal, entry, run.event, history)
+                if call["name"] in ("patch_draft", "prepare_review"):
+                    for c in proposal["toolCalls"]:
+                        if c["name"] == LOCAL and c["args"].get("draftId") == call["args"].get("draftId"):
+                            fact = next((m["result"] for m in history if m.get("toolCallId") == c["id"]), {})
+                            if fact.get("outcome") != "confirmed_not_started" and fact.get("status") != "REVIEW_ONLY":
+                                reason = "CONTROL_NOT_CONFIRMED"
                 pending = (
                     executor.pending_write(history, receipts, observations, call)
                     if run.lookup and not reason
@@ -304,6 +364,8 @@ async def execute(step, config: RunnableConfig, runtime: Runtime[Run]):
                     timeout(step, "read_wait")
                     uncertain = True
                     result = await run.invoke(entry, args)
+                    if entry.name == LOCAL and not bound and "_close" in result:
+                        return go("P", {**step, "closing": {"call": cid, "target": result["_close"]}})
         except ModelDataDenied:
             # A write already sent to a receiver may have committed.
             observations = dict(step["observations"])
@@ -334,7 +396,8 @@ async def execute(step, config: RunnableConfig, runtime: Runtime[Run]):
 
 async def deliver(step, config: RunnableConfig, runtime: Runtime[Run]):
     answer = next(m for m in messages(config) if m["id"] == step["resultId"])
-    await runtime.context.deliver(answer["id"], answer["content"])
+    if not step.get("replyOnly") or step["event"] == runtime.context.event:
+        await runtime.context.deliver(answer["id"], answer["content"])
     return Command(goto=END)
 
 

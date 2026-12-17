@@ -27,14 +27,22 @@ import com.ruoyi.framework.web.service.TokenService;
 public class AssistantAccess {
     private static final Logger log = LoggerFactory.getLogger(AssistantAccess.class);
     static final String TOOL = "list_startable_processes";
+    static final String CLICK = "review_confirm";
     static final String TEXT = "employee_text";
     static final String CLIENT = "approvaplat-assistant";
     record Delivery(String eventId, String sessionId, String eventKind) {}
     record Access(LoginUser employee, Delivery delivery, List<String> tools, String authRef, String fingerprint,
                   boolean historyAllowed) {
+        List<String> purposes() {
+            if (!TEXT.equals(delivery.eventKind()) || !tools.contains("get_submission_result")) return List.of();
+            var result=new java.util.ArrayList<>(List.of("check_submission"));
+            if (tools.contains("patch_draft")) result.add("resume_fields");
+            if (tools.contains("prepare_review")) result.add("resume_review");
+            return result;
+        }
         Map<String,Object> view() {
             return Map.of("authContextRef", authRef, "scopeFingerprint", fingerprint, "historyAllowed", historyAllowed,
-                    "allowedMcp", tools, "allowedPurposes", List.of(), "controlEndpoints", List.of());
+                    "allowedMcp", tools, "allowedPurposes", purposes(), "controlEndpoints", purposes().isEmpty() ? List.of() : List.of("review-actions"));
         }
     }
     private final JdbcTemplate db;
@@ -90,6 +98,14 @@ public class AssistantAccess {
     }
     static List<String> scope(LoginUser employee, String kind) {
         var tools = new java.util.ArrayList<String>();
+        if (TEXT.equals(kind) || CLICK.equals(kind)) {
+            var p=employee.getPermissions();
+            if (p.contains("*:*:*") || p.containsAll(List.of("workflow:process:draftQuery","workflow:attachment:query"))) tools.add("get_submission_result");
+            if (CLICK.equals(kind)) {
+                if (scope(employee,TEXT).contains("prepare_review")) tools.add("submit_reviewed");
+                return tools;
+            }
+        }
         if (mayList(employee)) tools.add(TOOL);
         if (TEXT.equals(kind)) {
             var permissions = employee.getPermissions();
@@ -98,6 +114,8 @@ public class AssistantAccess {
             if (all || permissions.contains("workflow:process:draftList")) tools.add("list_my_drafts");
             if (all || permissions.contains("workflow:process:draftQuery")
                     && permissions.contains("workflow:attachment:query")) tools.add("read_my_draft");
+            if (all || permissions.containsAll(List.of("workflow:process:draftQuery","workflow:attachment:query",
+                    "workflow:process:draftSubmit"))) tools.add("prepare_review");
             if (all || permissions.contains("workflow:process:draftSave")) {
                 tools.add("create_draft");
                 tools.add("patch_draft");
@@ -163,14 +181,39 @@ public class AssistantAccess {
         return new Delivery(event, session, kind);
     }
 
+    List<String> current(long owner) {
+        var employee=permissions.loadIdentity(owner);
+        if (employee==null) throw denied();
+        return scope(employee,TEXT);
+    }
+
+    @Transactional(isolation=org.springframework.transaction.annotation.Isolation.REPEATABLE_READ)
+    public com.ruoyi.flowable.service.process.AssistantSubmissionService.Registered click(LoginUser login,
+            com.ruoyi.flowable.service.process.AssistantSubmissionService.Click click,
+            com.ruoyi.flowable.service.process.AssistantSubmissionService submissions) {
+        lockSession(login.getUserId(),click.session());
+        var employee=permissions.loadIdentity(login.getUserId());
+        if (employee==null) throw denied();
+        var allowed=scope(employee,CLICK);
+        if (!allowed.contains("get_submission_result")) throw denied();
+        return submissions.register(login.getUserId(),login.getToken(),click,CLIENT,allowed);
+    }
+
+    void feedback(Delivery d,String feedback) {
+        db.update("""
+                UPDATE wf_assistant_event SET closed_at=CURRENT_TIMESTAMP(6),click_feedback=?
+                WHERE event_id=? AND event_kind=? AND closed_at IS NULL
+                """,feedback,d.eventId(),CLICK);
+    }
+
     public Access verify(String event, String session, boolean allowClosed) {
         var records = db.query("""
                 SELECT e.login_ref,s.owner_id,COALESCE(e.tool_scope,IF(e.allow_list,'list_startable_processes','')),e.closed_at,e.event_kind FROM wf_assistant_event e
                 JOIN wf_assistant_session s ON s.session_id=e.session_id
-                WHERE e.event_id=? AND s.session_id=? AND s.revoked_at IS NULL AND e.recipient=? AND e.event_kind IN (?,?)
+                WHERE e.event_id=? AND s.session_id=? AND s.revoked_at IS NULL AND e.recipient=? AND e.event_kind IN (?,?,?)
                   AND CURRENT_TIMESTAMP(6)<e.expires_at AND (e.event_kind=? OR e.first_dispatch IS NOT NULL)
                 """, (rs,n) -> new Binding(rs.getString(1),rs.getLong(2),rs.getString(3),rs.getTimestamp(4)!=null,rs.getString(5)),
-                event,session,CLIENT,TOOL,TEXT,TOOL);
+                event,session,CLIENT,TOOL,TEXT,CLICK,TOOL);
         if (records.size()!=1) {
             log.warn("assistant event lookup denied event={} session={} matches={}", event, session, records.size());
             throw denied();
@@ -231,7 +274,7 @@ public class AssistantAccess {
                 String.class,owner);
     }
 
-    private void lockSession(long owner, String session) {
+    void lockSession(long owner, String session) {
         var owners = db.queryForList("SELECT owner_id FROM wf_assistant_session WHERE session_id=? AND revoked_at IS NULL FOR UPDATE",
                 Long.class, session);
         if (!owners.equals(List.of(owner))) throw denied();
@@ -248,7 +291,7 @@ public class AssistantAccess {
         // Admission and revocation lock the same row. Never strand queued or running work.
         lockSession(owner, session);
         if (!db.queryForList("""
-                SELECT event_id FROM wf_assistant_event WHERE session_id=? AND closed_at IS NULL LIMIT 1
+                SELECT event_id FROM wf_assistant_event WHERE session_id=? AND closed_at IS NULL AND event_kind<>'review_confirm' LIMIT 1
                 """, String.class, session).isEmpty()) return false;
         db.update("UPDATE wf_assistant_session SET revoked_at=CURRENT_TIMESTAMP(6) WHERE session_id=?", session);
         return true;

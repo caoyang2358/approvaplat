@@ -19,6 +19,7 @@ import io.modelcontextprotocol.spec.McpStatelessServerTransport;
 import reactor.core.publisher.Mono;
 import com.ruoyi.common.exception.ServiceException;
 import com.ruoyi.flowable.service.process.AssistantDraftTools;
+import com.ruoyi.flowable.service.process.AssistantSubmissionService;
 
 @Configuration
 @ConditionalOnProperty(name="assistant.enabled", havingValue="true")
@@ -28,7 +29,8 @@ public class AssistantMcp {
 
     @Bean
     ServletRegistrationBean<HttpServletStatelessServerTransport> assistantTransport(ObjectMapper json,
-            StartableProcesses processes, AssistantDraftTools drafts, AssistantAccess access) throws Exception {
+            StartableProcesses processes, AssistantDraftTools drafts, com.ruoyi.flowable.service.process.AssistantReviewService reviews,
+            AssistantSubmissionService submissions, AssistantAccess access) throws Exception {
         var contracts=ToolContract.load(json);
         var servlet=HttpServletStatelessServerTransport.builder().messageEndpoint(PATH)
                 .contextExtractor(req -> McpTransportContext.create(Map.of(CONTEXT,req.getAttribute(CONTEXT)))).build();
@@ -66,7 +68,7 @@ public class AssistantMcp {
                 .jsonSchemaValidator(ToolContract.outputValidator(json));
         for (var contract : contracts) server.toolCall(contract.tool(),(ctx,call) -> {
             String name=contract.tool().name();
-            boolean writing=name.equals("create_draft") || name.equals("patch_draft");
+            boolean writing=name.equals("create_draft") || name.equals("patch_draft") || name.equals("prepare_review") || name.equals("submit_reviewed");
             var checked=(AssistantAccess.Access)ctx.get(CONTEXT);
             var event=checked.delivery();
             var actor=access.verify(event.eventId(),event.sessionId(),false);
@@ -85,7 +87,17 @@ public class AssistantMcp {
             SecurityContextHolder.setContext(security);
             try {
                 audit(actor,"dispatch/"+name);
+                var perms=employee.getPermissions();
+                boolean maySee=perms.contains("*:*:*") || perms.contains("workflow:process:query");
+                if ("submit_reviewed".equals(name)) {
+                    if (!AssistantAccess.CLICK.equals(event.eventKind())) return result(AssistantSubmissionService.error("AUTHORIZATION_INVALID"));
+                    return result(submissions.submit(employee.getUserId(),event.sessionId(),event.eventId(),call.arguments(),maySee));
+                }
+                if ("get_submission_result".equals(name))
+                    return result(submissions.result(employee.getUserId(),(String)call.arguments().get("operationId"),maySee));
                 if (AssistantAccess.TOOL.equals(name)) return result(processes.query(call.arguments()));
+                if ("prepare_review".equals(name)) return result(reviews.prepare(new AssistantDraftTools.Request(
+                        event.sessionId(),event.eventId(),name,call.arguments())));
                 if (writing) return result(drafts.write(new AssistantDraftTools.Request(
                         event.sessionId(),event.eventId(),name,call.arguments())));
                 return result(drafts.read(name,call.arguments()));
@@ -117,7 +129,7 @@ public class AssistantMcp {
         String operation=switch(method) {
             case "initialize","notifications/initialized","tools/list","tools/call","dispatch/list_startable_processes",
                     "dispatch/describe_start_form","dispatch/list_my_drafts","dispatch/read_my_draft",
-                    "dispatch/create_draft","dispatch/patch_draft" -> method;
+                    "dispatch/create_draft","dispatch/patch_draft","dispatch/prepare_review","dispatch/submit_reviewed","dispatch/get_submission_result" -> method;
             default -> "other";
         };
         LoggerFactory.getLogger(AssistantMcp.class).info("assistant event={} session={} employee={} method={}",
