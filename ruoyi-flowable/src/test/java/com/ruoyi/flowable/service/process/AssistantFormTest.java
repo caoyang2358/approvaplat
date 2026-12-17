@@ -46,6 +46,30 @@ class AssistantFormTest {
     }
 
     @Test
+    void reviewListsAllRequirementsAndNeverSilentlyDropsSavedContent() {
+        var form = form("""
+                {"tag":"el-input","vModel":"reason","required":true},
+                {"tag":"el-upload","vModel":"receipt","required":true},
+                {"tag":"el-switch","vModel":"urgent"},
+                {"tag":"el-input-number","vModel":"amount"}
+                """);
+        var display = new java.util.ArrayList<Map<String,Object>>();
+        var issues = form.reviewFields(Map.of("urgent",false,"amount",0), display);
+        assertThat(issues).extracting(i -> i.get("code")).containsExactly("REQUIRED_FIELD","REQUIRED_ATTACHMENT");
+        assertThat(display).extracting(i -> i.get("displayValue")).containsExactly("（未填写）",false,"0");
+        for (var key : List.of("receipt","hidden"))
+            assertThatThrownBy(() -> form.reviewFields(Map.of(key,List.of("id")),new java.util.ArrayList<>()))
+                    .hasMessageContaining("无法完整核实");
+        var optional = form("""
+                {"tag":"el-upload","vModel":"file"},
+                {"tag":"el-date-picker","vModel":"days","type":"daterange","value-format":"YYYY-MM-DD"}
+                """);
+        display.clear();
+        assertThat(optional.reviewFields(Map.of("file",List.of(),"days",List.of("2026-09-01","2026-09-30")), display)).isEmpty();
+        assertThat(display.toString()).contains("2026-09-01","2026-09-30");
+    }
+
+    @Test
     void complexComponentShapesUseDeployedKeysAndOnlySafeHints() {
         var form = form("""
                 {"tag":"el-select","vModel":"choice","options":[{"label":"a","value":"1"},{"label":"b","value":1}]},

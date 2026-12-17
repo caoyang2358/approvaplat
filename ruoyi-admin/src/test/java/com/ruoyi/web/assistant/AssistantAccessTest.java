@@ -25,12 +25,19 @@ class AssistantAccessTest {
     @Test
     void detailNeedsBothPermissionsEvenForDraftWithoutFiles() {
         var user = new LoginUser();
-        for (int bits = 0; bits < 4; bits++) {
+        for (int bits = 0; bits < 8; bits++) {
             var rights = new java.util.HashSet<String>();
             if ((bits & 1) != 0) rights.add("workflow:process:draftQuery");
             if ((bits & 2) != 0) rights.add("workflow:attachment:query");
+            if ((bits & 4) != 0) rights.add("workflow:process:draftSubmit");
             user.setPermissions(rights);
-            assertThat(AssistantAccess.scope(user, "employee_text").contains("read_my_draft")).isEqualTo(bits == 3);
+            var text = AssistantAccess.scope(user, "employee_text");
+            var button = AssistantAccess.scope(user, "review_confirm");
+            assertThat(text).doesNotContain("submit_reviewed");
+            assertThat(button.contains("get_submission_result")).isEqualTo((bits & 3) == 3);
+            assertThat(text.contains("prepare_review")).isEqualTo(bits == 7);
+            assertThat(button.contains("submit_reviewed")).isEqualTo(bits == 7);
+            assertThat(AssistantAccess.scope(user, "employee_text").contains("read_my_draft")).isEqualTo((bits & 3) == 3);
         }
     }
 

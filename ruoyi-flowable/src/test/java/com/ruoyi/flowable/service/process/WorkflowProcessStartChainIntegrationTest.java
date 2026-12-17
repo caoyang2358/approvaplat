@@ -422,6 +422,30 @@ class WorkflowProcessStartChainIntegrationTest
     }
 
     @Test
+    void reviewChecksTheDeployedFormAndAttachmentRowsWithoutMigratingAnything()
+    {
+        var tools = new AssistantDraftTools(queryService, draftService, variableValidator,
+                attachmentService, engineOperations, jdbcTemplate);
+        var reviews = new AssistantReviewService(jdbcTemplate, draftService, queryService,
+                variableValidator, tools, 30);
+        var empty = createDraft(Map.of());
+        var valid = createDraft(VALID_VARIABLES);
+        String file = insertTemporaryAttachment();
+        var attached = createDraft(Map.of("requester", "Alice", "evidence", List.of(file)));
+        java.util.function.Function<String, AssistantReviewService.Content> inspect = id ->
+                engineOperations.writeAsCurrentUser(actor -> reviews.inspect(actor, draftService.lockForReview(id, OWNER_ID)));
+        assertThat(inspect.apply(empty.draftId()).issues()).extracting(issue -> issue.get("field"))
+                .containsExactly("requester");
+        assertThat(inspect.apply(valid.draftId()).display()).contains("Alice", "\"includedFiles\":[]");
+        assertServiceError(() -> inspect.apply(attached.draftId()), 409, "REVIEW_CONTENT_UNAVAILABLE");
+        assertThat(attachmentMapper.selectById(file).status()).isEqualTo(WorkflowAttachmentStatus.DRAFT);
+        assertThat(draftService.get(valid.draftId()).revisionNo()).isOne();
+        assertThat(runtimeService.createProcessInstanceQuery().count()).isZero();
+        repositoryService.suspendProcessDefinitionById(definition.getId());
+        assertThatThrownBy(() -> inspect.apply(valid.draftId())).isInstanceOf(ServiceException.class);
+    }
+
+    @Test
     void assistantChangesKeepTheOriginalAttachmentAndOnlyReturnReadableMetadata()
     {
         String file = insertTemporaryAttachment();

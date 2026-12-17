@@ -97,7 +97,7 @@ class ProductionCatalogTests(unittest.IsolatedAsyncioTestCase):
         returned = []
         async def drive(graph, saver, session_id, run, content, closed_run, admit):
             for args in ({}, {"processName": "second"}):
-                result = await run.invoke("list_startable_processes", args)
+                result = await run.invoke(SimpleNamespace(name="list_startable_processes"), args)
                 returned.append([(row["definitionId"], row["deploymentId"]) for row in result["items"]])
 
         auth = {"historyAllowed": True, "content": "合成查询", "delivered": 0, "expires": 10}
