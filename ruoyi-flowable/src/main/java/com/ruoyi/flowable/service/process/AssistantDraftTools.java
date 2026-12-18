@@ -192,7 +192,7 @@ public class AssistantDraftTools {
             return null;
         }
         return switch (code) {
-            case "REVIEW_CONTENT_UNAVAILABLE" -> error(code,"无法完整核实申请内容或附件，请通过原平台检查");
+            case "REVIEW_CONTENT_UNAVAILABLE" -> error(code,failure.getMessage());
             case "DRAFT_NOT_FOUND" -> error(code,"没有找到可操作的本人草稿");
             case "DRAFT_STATE_CONFLICT" -> error(code,"当前草稿状态不允许修改");
             case "DRAFT_VERSION_CONFLICT" -> error(code,"草稿版本已变化，本次修改未保存");

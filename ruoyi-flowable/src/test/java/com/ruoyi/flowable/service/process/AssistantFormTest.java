@@ -56,7 +56,8 @@ class AssistantFormTest {
         var display = new java.util.ArrayList<Map<String,Object>>();
         var issues = form.reviewFields(Map.of("urgent",false,"amount",0), display);
         assertThat(issues).extracting(i -> i.get("code")).containsExactly("REQUIRED_FIELD","REQUIRED_ATTACHMENT");
-        assertThat(display).extracting(i -> i.get("displayValue")).containsExactly("（未填写）",false,"0");
+        assertThat(display).extracting(i -> i.get("displayValue")).containsExactly(
+                Map.of("empty",true),Map.of("text","无"),Map.of("text","否"),Map.of("text","0"));
         for (var key : List.of("receipt","hidden"))
             assertThatThrownBy(() -> form.reviewFields(Map.of(key,List.of("id")),new java.util.ArrayList<>()))
                     .hasMessageContaining("无法完整核实");
@@ -66,7 +67,49 @@ class AssistantFormTest {
                 """);
         display.clear();
         assertThat(optional.reviewFields(Map.of("file",List.of(),"days",List.of("2026-09-01","2026-09-30")), display)).isEmpty();
-        assertThat(display.toString()).contains("2026-09-01","2026-09-30");
+        assertThat(display.get(1)).containsEntry("displayValue", Map.of("text","2026-09-01 至 2026-09-30"));
+    }
+
+    @Test
+    void reviewUsesFrozenLabelsAndPreservesOrderPrecisionAndExplicitFalse() {
+        var form = form("""
+                {"tag":"el-input-number","vModel":"amount","label":"金额（元）","precision":2},
+                {"tag":"el-switch","vModel":"express","inactive-text":"普通","active-value":true,"inactive-value":false},
+                {"tag":"el-radio-group","vModel":"single","options":[{"label":"文字","value":"1"},{"label":"数字","value":1}]},
+                {"tag":"el-checkbox-group","vModel":"multi","options":[{"label":"一","value":1},{"label":"零","value":0}]},
+                {"tag":"el-cascader","vModel":"place","options":[{"value":"A","label":"省","children":[{"value":0,"label":"市"}]}]},
+                {"tag":"el-time-picker","vModel":"clock","is-range":true},
+                {"tag":"el-slider","vModel":"range","range":true},
+                {"tag":"el-input","vModel":"memo","type":"textarea"}
+                """);
+        var values = Map.<String,Object>of("amount",1.2,"express",false,"single","1","multi",List.of(0L,1),
+                "place",List.of(List.of("A",0)), "clock",List.of("10:00","11:00"),"range",List.of(0,10),"memo","第一行\\n第二行");
+        var display = new java.util.ArrayList<Map<String,Object>>();
+        form.reviewFields(form.validate(values).variables(),display);
+        assertThat(display).extracting(i -> i.get("displayValue")).containsExactly(
+                Map.of("text","1.20"),Map.of("text","普通"),Map.of("text","文字"),Map.of("items",List.of("零","一")),
+                Map.of("items",List.of("省 / 市")),Map.of("text","10:00 至 11:00"),Map.of("text","0 至 10"),
+                Map.of("text","第一行\\n第二行"));
+        assertThat(display.get(0)).containsEntry("label","金额（元）");
+    }
+
+    @Test
+    void reviewBlocksUnverifiableContentInsteadOfShowingRawData() {
+        var form = form("""
+                {"tag":"el-select","vModel":"choice","multiple":true,"options":[{"value":"A","label":"甲"}]},
+                {"tag":"el-select","vModel":"dup","options":[{"value":1,"label":"甲"},{"value":1,"label":"乙"}]},
+                {"tag":"tinymce","vModel":"rich"},
+                {"tag":"el-switch","vModel":"toggle","active-text":"相同","inactive-text":"相同"},
+                {"tag":"el-cascader","vModel":"area","options":[{"value":1,"label":"省","children":[{"value":2,"label":"市"}]}]},
+                {"tag":"el-table","vModel":"rows","children":[{"tag":"el-table-column","label":"姓名"}]}
+                """);
+        Map.<String,Object>of("choice",List.of("A","B"),"dup",1,"toggle",false,"area",List.of(1),
+                "rich","<p>内容</p>","rows",List.of(Map.of("name","A")))
+                .forEach((key,value) -> assertThatThrownBy(() ->
+                        form.reviewFields(Map.of(key,value),new java.util.ArrayList<>())).hasMessageContaining("请在原平台核对"));
+        assertThatThrownBy(() -> form("""
+                {"tag":"el-table","vModel":"rows","children":[{"tag":"el-table-column","vModel":"person","label":"姓名"}]}
+                """)).isInstanceOf(com.ruoyi.common.exception.ServiceException.class);
     }
 
     @Test

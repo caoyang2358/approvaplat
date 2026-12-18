@@ -130,6 +130,43 @@ class WorkflowProcessStartChainIntegrationTest
         assertThat(draftMapper.selectOwnedById(draft.draftId(), OWNER_ID).draftStatus()).isEqualTo(WorkflowProcessDraftStatus.SUBMITTED);
     }
 
+    @Test
+    void reviewAndFormalStartKeepTheSameCodesAndDatesAfterEditing()
+    {
+        var deployment = repositoryService.createDeployment().addString("review.bpmn20.xml", BPMN).deploy();
+        definition = repositoryService.createProcessDefinitionQuery().deploymentId(deployment.getId()).singleResult();
+        var artifacts = deploymentArtifacts(deployment.getId());
+        artifacts.forms().get(0).setContent("""
+                {"fields":[
+                  {"vModel":"days","label":"日期范围","layout":"colFormItem","tag":"el-date-picker","type":"daterange",
+                   "value-format":"YYYY-MM-DD","workflowHidden":false,"workflowReadable":true,"workflowWritable":true},
+                  {"vModel":"purpose","label":"事由","layout":"colFormItem","tag":"el-select",
+                   "options":[{"value":0,"label":"客户拜访"},{"value":1,"label":"培训"}],
+                   "workflowHidden":false,"workflowReadable":true,"workflowWritable":true}
+                ]}
+                """);
+        artifactRepository.persist(deployment.getId(), artifacts);
+        when(definitionLockMapper.selectLatestDefaultTenantDefinitionForUpdate(definition.getKey()))
+                .thenReturn(new WorkflowProcessDefinitionLockRow(definition.getId(), deployment.getId(), 1));
+        var tools = new AssistantDraftTools(queryService, draftService, variableValidator, attachmentService,
+                engineOperations, jdbcTemplate);
+        var reviews = new AssistantReviewService(jdbcTemplate, draftService, queryService, variableValidator, tools, 30);
+        var days = List.of("2026-12-19", "2026-12-20");
+        String id = createDraft(Map.of("days", days, "purpose", 0)).draftId();
+        java.util.function.Supplier<AssistantReviewService.Content> inspect = () ->
+                engineOperations.writeAsCurrentUser(actor -> reviews.inspect(actor, draftService.lockForReview(id, OWNER_ID)));
+        var first = inspect.get();
+        engineOperations.writeAsCurrentUser(actor -> draftService.patchInTransaction(actor, id, 1, Map.of("purpose", 1), false, null));
+        var revised = inspect.get();
+        assertThat(first.display()).contains("客户拜访");
+        assertThat(revised.display()).contains("培训", "2026-12-19 至 2026-12-20").doesNotContain("客户拜访", "pickerType");
+        var submitted = submitDraft(draftService.get(id), Map.of("days", days, "purpose", 1));
+        var engine = runtimeService.getVariables(submitted.processInstanceId());
+        var snapshot = WorkflowFormSubmissionSnapshotCodec.decode((String) engine.get(WorkflowFormSubmissionSnapshotCodec.VARIABLE_NAME));
+        assertThat(readJsonMap(JsonMapper.shared().writeValueAsString(snapshot.values())))
+                .isEqualTo(readJsonMap(revised.submission()).get("variables"));
+    }
+
     private static final String USER_ID = "100";
     private static final long OWNER_ID = 100L;
     private static final Map<String, Object> VALID_VARIABLES = Map.of("requester", "Alice");

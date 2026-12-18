@@ -1,5 +1,6 @@
 package com.ruoyi.flowable.service.process;
 
+import java.math.BigDecimal;
 import java.util.*;
 import com.ruoyi.common.exception.ServiceException;
 import com.ruoyi.flowable.domain.vo.WorkflowProcessDraftView;
@@ -101,29 +102,17 @@ final class AssistantForm {
         for (var f : fields) {
             String key = f.spec.name(), label = f.node.path("label").asString("");
             var value = values.get(key);
-            boolean supplied = remaining.remove(key);
+            remaining.remove(key);
             boolean upload = f.spec.type()==FieldType.UPLOAD_LIST;
             if (label.isBlank()) label = key;
-            if (f.spec.required() && validator.isEmptyValue(value))
+            boolean empty = validator.isEmptyValue(value);
+            if (f.spec.required() && empty)
                 missing.add(Map.of("code",upload ? "REQUIRED_ATTACHMENT" : "REQUIRED_FIELD",
                         "reason","请补充" + label,"field",key));
-            if (upload) {
-                if (value!=null && !(value instanceof List<?> ids && ids.isEmpty())) throw incomplete();
-                continue;
-            }
-            if (!Objects.equals(value, f.safeValue(value))) throw incomplete();
-            var hints = f.hints(false,value);
-            if (value!=null && f.node.path("options").isArray() && !validator.isEmptyValue(value)
-                    && !hints.containsKey("options")) throw unsupported();
-            var item = new LinkedHashMap<String,Object>();
-            item.put("key",key);
-            item.put("label",label);
-            Object shown = value instanceof Number ? value.toString() : value;
-            if (!supplied) shown = "（未填写）";
-            else if (!hints.isEmpty() && value!=null)
-                shown = JSON.writeValueAsString(Map.of("值",value,"说明",hints));
-            item.put("displayValue",shown);
-            display.add(item);
+            if (upload && value!=null && !(value instanceof List<?> ids && ids.isEmpty())) throw incomplete();
+            var shown = upload ? Map.of("text","无")
+                    : empty ? Map.of("empty",true) : f.reviewValue(value);
+            display.add(Map.of("key",key,"label",label,"displayValue",shown));
         }
         if (!remaining.isEmpty()) throw incomplete();
         return missing;
@@ -139,6 +128,99 @@ final class AssistantForm {
     }
 
     private record Field(FieldSpec spec, JsonNode node, boolean writable) {
+        // Only employee-facing facts belong in a Review. Keep tool hints and raw variables separate.
+        private Map<String,?> reviewValue(Object value) {
+            String tag = node.get("tag").asString();
+            return switch (spec.type()) {
+                case TEXT -> {
+                    if (!(value instanceof String text)) throw incomplete();
+                    if (tag.equals("tinymce") && (text.contains("<") || text.contains("&")))
+                        throw unavailable("富文本排版无法完整展示");
+                    yield Map.of("text",node.path("prepend").asString("") + text + node.path("append").asString(""));
+                }
+                case NUMBER -> {
+                    if (!(value instanceof Number number)) throw incomplete();
+                    var decimal = new BigDecimal(number.toString());
+                    int scale = node.path("precision").asInt(-1);
+                    if (scale > decimal.scale() && scale <= 20) decimal = decimal.setScale(scale);
+                    yield Map.of("text",decimal.toPlainString());
+                }
+                case BOOLEAN -> {
+                    if (!(value instanceof Boolean on)) throw incomplete();
+                    if ((node.hasNonNull("active-value") && !node.get("active-value").equals(JSON.valueToTree(true)))
+                            || (node.hasNonNull("inactive-value") && !node.get("inactive-value").equals(JSON.valueToTree(false))))
+                        throw unavailable("开关取值与表单定义不一致");
+                    String active = node.path("active-text").asString("");
+                    String inactive = node.path("inactive-text").asString("");
+                    if (active.isBlank()) active = "是";
+                    if (inactive.isBlank()) inactive = "否";
+                    if (active.equals(inactive)) throw unavailable("开关两种状态的名称相同");
+                    yield Map.of("text",on ? active : inactive);
+                }
+                case NUMBER_RANGE, TEMPORAL_RANGE -> {
+                    if (!(value instanceof List<?> pair) || pair.size()!=2
+                            || !pair.stream().allMatch(v -> spec.type()==FieldType.NUMBER_RANGE
+                                    ? v instanceof Number : v instanceof String s && !s.isBlank())) throw incomplete();
+                    yield Map.of("text",pair.get(0)+" 至 "+pair.get(1));
+                }
+                case SCALAR -> Map.of("text",optionLabel(List.of(value)));
+                case SCALAR_LIST, CASCADER -> {
+                    if (!(value instanceof List<?> list)) throw incomplete();
+                    if (spec.type()==FieldType.SCALAR_LIST)
+                        yield Map.of("items",list.stream().map(v -> optionLabel(List.of(v))).toList());
+                    if (list.get(0) instanceof List<?>)
+                        yield Map.of("items",list.stream().map(v -> {
+                            if (!(v instanceof List<?> path)) throw incomplete();
+                            return optionLabel(path);
+                        }).toList());
+                    yield Map.of("text",optionLabel(list));
+                }
+                // V1 does not accept el-table-column as a bound start variable. Never infer keys by position.
+                case OBJECT_LIST -> throw unavailable("无法核实明细表的列与行数据对应关系");
+                case UPLOAD_LIST -> throw incomplete();
+            };
+        }
+
+        private String optionLabel(List<?> path) {
+            var level = node.path("options");
+            var labels = new StringJoiner(" / ");
+            for (Object code : path) {
+                JsonNode match = null;
+                if (!level.isArray() || level.size()>500) throw unavailable("无法读取完整选项");
+                for (var item : level) {
+                    var configured = optionValue(item);
+                    // JSON numbers can arrive as different Java Number types. Never coerce "1" to 1.
+                    boolean same = configured instanceof Number a && code instanceof Number b
+                            ? new BigDecimal(a.toString()).compareTo(new BigDecimal(b.toString()))==0
+                            : configured.equals(code);
+                    if (!same) continue;
+                    if (match!=null) throw unavailable("选项编码重复");
+                    match = item;
+                }
+                String label = match==null ? "" : match.path("label").asString("");
+                if (label.isBlank()) throw unavailable("无法匹配选项名称");
+                for (var item : level)
+                    if (item!=match && label.equals(item.path("label").asString(""))) throw unavailable("选项名称重复");
+                labels.add(label);
+                level = match.path("children");
+            }
+            if (path.isEmpty() || (spec.type()==FieldType.CASCADER && !level.isEmpty()))
+                throw unavailable("级联路径不完整");
+            return labels.toString();
+        }
+
+        private ServiceException unavailable(String reason) {
+            String label = node.path("label").asString("");
+            return new ServiceException((label.isBlank() ? "此字段" : label) + "：" + reason + "，请在原平台核对",409)
+                    .setSubCode("REVIEW_CONTENT_UNAVAILABLE");
+        }
+
+        private Object optionValue(JsonNode item) {
+            var v = item.path("value");
+            if (!(v.isString() || v.isNumber() || v.isBoolean())) throw unsupported();
+            return JSON.convertValue(v,Object.class);
+        }
+
         Map<String,Object> describe(boolean full, Object saved) {
             var result = new LinkedHashMap<String,Object>();
             result.put("key",spec.name());
@@ -248,9 +330,7 @@ final class AssistantForm {
             var result = new ArrayList<Map<String,Object>>();
             if (nodes.size()>500) throw unsupported();
             for (var item : nodes) {
-                var v = item.path("value");
-                if (!(v.isString() || v.isNumber() || v.isBoolean())) throw unsupported();
-                Object code = JSON.convertValue(v,Object.class);
+                Object code = optionValue(item);
                 Object next = saved;
                 if (!full) {
                     if (spec.type()==FieldType.CASCADER && saved instanceof List<?> path) {
