@@ -1,104 +1,115 @@
-<div align="center">
+# ApprovaPlat · AI Assistant for Approval Requests
 
-# ApprovaPlat
+Employees can find workflows, fill in forms, and resume drafts in chat. **Only the employee can start the workflow by clicking Confirm submission on a valid review card.** Approvers then handle the request in the existing workflow platform.
 
-**An open-source business workflow and back-office platform.**
+[中文](README.md) · **English**　|　[Leave example](#requesting-leave) · [Quick start](#quick-start) · [Architecture](#assistant-architecture) · [Platform](#workflow-platform) · [Evaluation](#evaluation)
 
-Built on RuoYi, Flowable 8, Spring Boot 4, and Vue 3, covering process design, deployment, submission, task handling, authorization, data, and audit.
+[![Status](https://img.shields.io/badge/Status-Early%20Stage-f59e0b?style=flat-square)](#production-acceptance-boundary)
+[![LangGraph](https://img.shields.io/badge/LangGraph-1.0.5-136f63?style=flat-square)](assistant/graph.py)
+[![MCP](https://img.shields.io/badge/MCP%20contract-v2-345a85?style=flat-square)](docs/specs/travel-expense-assistant/tool-contracts.json)
+[![Flowable](https://img.shields.io/badge/Flowable-8.0.0-2f855a?style=flat-square)](pom.xml)
+[![MIT License](https://img.shields.io/badge/License-MIT-1f2937?style=flat-square)](LICENSE)
 
-[中文](README.md) | **English**
+## Requesting leave
 
-[Screenshots](#screenshots) · [Quick start](#quick-start) · [Current capabilities](#what-works-today) · [Production acceptance boundary](#production-acceptance-boundary)
+Suppose you have access to a leave process that requires no attachments or manual selection of approvers. You can fill it in over several messages. The examples below translate the Chinese interface.
 
-[![Flowable 8.0.0](https://img.shields.io/badge/Flowable-8.0.0-2f855a?style=flat-square)](https://github.com/flowable/flowable-engine) [![Spring Boot 4.0.6](https://img.shields.io/badge/Spring%20Boot-4.0.6-6db33f?style=flat-square)](https://spring.io/projects/spring-boot) [![Vue 3.5.26](https://img.shields.io/badge/Vue-3.5.26-42b883?style=flat-square)](https://vuejs.org/) [![Project status](https://img.shields.io/badge/Status-Early%20Stage-f59e0b?style=flat-square)](#where-the-project-stands) [![MIT License](https://img.shields.io/badge/License-MIT-1f2937?style=flat-square)](LICENSE)
+| Example message | What to do next |
+| --- | --- |
+| “Which leave requests can I start?” | Select an available workflow and check its required fields. |
+| “I need two days off for a wedding. I’ll add the dates later. Save a draft.” | Resume the draft in chat or in the existing draft editor. |
+| “Use December 19–20 for that request. I’ve handed over my work. Show me the form.” | Complete any missing fields and check the dates, duration, and reason on the review card. |
 
-</div>
+![Leave review card showing dates, duration, reason, expiry and the confirmation button](docs/assets/readme/assistant-leave-review.png)
 
-<p align="center">
-  <img src="docs/assets/readme/workflow-designer.png" width="100%" alt="ApprovaPlat dynamic multi-instance approval process designer" />
-  <br />
-  <sub>Dynamic multi-instance approval process designer</sub>
-</p>
+*This screenshot comes from a [UI replay using synthetic data](docs/verification/travel-expense-assistant/t5.md).*
 
-<table>
-  <tr>
-    <td width="33%" align="center"><strong>Design and release</strong><br />BPMN, forms, versions, and deployments</td>
-    <td width="33%" align="center"><strong>Requests and approvals</strong><br />Multi-instance tasks, returns, withdrawals, and audits</td>
-    <td width="33%" align="center"><strong>Engineering and migration</strong><br />Authorization, data, testing, and operations</td>
-  </tr>
-</table>
+- **Submitting a request.** Typing “confirm” cannot start a workflow. When you click 确认提交, the backend checks your permissions and the reviewed content again. Track the resulting request in 我的流程 (My Requests).
+- **Editing a draft.** Cards expire after 30 minutes by default. Review the form again after edits in chat or the original editor. If the outcome is uncertain, use 核对提交结果 (Check submission) before trying again.
+- **Using the original form.** Switch to the platform when a workflow requires manual approver selection or when attachments are present, required, or cannot be verified.
 
-## Project overview
+## Quick start
 
-ApprovaPlat is a back-office system built on Flowable 8.
+### Run the full stack on Windows
 
-The following workflow is implemented:
+Install Git, JDK 17+, Maven 3.9+, Node.js 20+, npm 10+, Python (tested with 3.13), Docker Desktop with Linux containers, and PowerShell 7.4+. Back up existing databases and read the [upgrade instructions in Chinese](deploy/README.md) before starting.
 
-```text
-Process design
-  → Validation and deployment
-  → Process submission
-  → Flowable execution
-  → Task handling
-  → History and audit
+```powershell
+git clone https://github.com/caoyang2358/approvaplat.git
+Set-Location approvaplat
+pwsh -File .\deploy\Start-Local.ps1
 ```
 
-Processes, forms, authorization, business data, and runtime state are maintained together in the project. It can be used to learn Flowable 8, develop workflow systems, or provide a reference for further development.
+The first run needs internet access. On a fresh installation, the script generates `.env` with database credentials, initializes MySQL and Redis, and starts the Java backend, Python assistant, and Vue UI. Keep `.env` with its matching database volume.
 
-## Why ApprovaPlat exists
+Open the [local platform](http://127.0.0.1:1024), sign in with the on-screen verification code, and open [审批助手 (Approval Assistant)](http://127.0.0.1:1024/assistant). A fresh local database uses `admin` with password `wang` for development only. Existing installations keep their credentials.
 
-During an internship focused on business-facing back-office product design and full-stack development, I encountered complex manufacturing scenarios. This led me to explore how a production-grade back-office system turns complex workflow, form, authorization, and business-data requirements into features and connects them through software.
+### Enable model conversations (optional)
 
-After studying projects such as [RuoYi-Vue](https://github.com/yangzongzhuan/RuoYi-Vue), [Yudao](https://github.com/YunaiV/ruoyi-vue-pro), [Flowable](https://github.com/flowable/flowable-engine), and [bpmn.io](https://github.com/bpmn-io/bpmn-js), I wanted a modern Flowable 8 implementation with a clear open-source scope and complete public code and database assets.
+Fresh installations keep external model calls disabled. You can still open the assistant and view your own sessions. Only enable DeepSeek in an environment authorized to send synthetic test data. Keep real employee information, business records, and secrets out of chat.
 
-ApprovaPlat therefore uses Flowable 8 as its runtime core, connects design, deployment, submission, task handling, authorization, data, and auditing, and maintains business rules, SQL, documentation, and verification entry points in one repository.
+1. Run `pwsh -File .\deploy\Stop-Local.ps1` from the repository root.
+2. Set `ASSISTANT_HISTORY_ALLOWED=true` in the generated `.env`. Keep the database settings intact.
+3. Run the commands below in the same PowerShell 7 window. Skip the first line if a Windows-protected local key is already configured. It takes precedence.
 
-The project is still early, and its core code, SQL, documentation, and tests will remain public. Feedback from experienced developers is always welcome, and I hope anyone building, planning, or migrating a workflow system can find implementations and lessons here that are genuinely useful.
+```powershell
+$env:DEEPSEEK_API_KEY = Read-Host 'DeepSeek API Key' -MaskInput
+pwsh -File .\deploy\Start-Local.ps1
+```
 
-## Where the project stands
+Try **“我可以发起哪些审批流程？”** (Which workflows can I start?). Results depend on deployments and user permissions. For a preview, stop at the review card. Clicking the confirmation button starts a real workflow in the connected database.
 
-ApprovaPlat is currently at an early stage. The capabilities below exist in the repository today.
+### Stop and rebuild
 
-Today, process design, deployment, submission, task handling, history, and audit queries form a working path. Flowable 8 executes the workflows, MySQL stores business data, and Redis handles login state and caching. It can serve as a learning, evaluation, or secondary-development base; production use follows successful deployment, capacity, failure, and recovery acceptance in the target environment.
+```powershell
+pwsh -File .\deploy\Stop-Local.ps1
+# After source changes, rebuild and start again
+pwsh -File .\deploy\Start-Local.ps1 -Build
+```
 
-It is currently best suited to:
+Stopping keeps the data. See the [Windows deployment guide](deploy/README.md) for ports, logs, model data policy, and upgrades. For Java and Vue development alone, see [manual startup](#manual-platform-startup).
 
-- Learning Flowable 8 and how a workflow system connects its frontend, backend, authorization, and data.
-- Serving as a reference implementation or foundation for a new workflow project.
-- Validating target capabilities for a Flowable version upgrade or migration from another workflow engine.
-- Running a pilot before production while completing deployment, capacity, and failure testing for the target environment.
+## Assistant architecture
 
-## What works today
+```mermaid
+flowchart LR
+    UI["Vue chat and review card"] -->|Message or click| J["Java session and access checks"]
+    J -->|Verified event| P["Python · LangGraph"]
+    P <-->|Permitted context and proposals| M["DeepSeek"]
+    P <-->|MCP calls and receipts| B["Java business services"]
+    B -->|Validate and start| F["Flowable 8"]
+    B -->|Drafts, reviews and receipts| DB[(MySQL)]
+```
 
-### Design and release
+| Component | Responsibility | Code |
+| --- | --- | --- |
+| Vue 3 | Show conversations, fields and expiry, capture employee clicks | [Conversation](ruoyi-ui/src/views/AssistantConversation.vue) · [Card](ruoyi-ui/src/views/assistant/ReviewCard.vue) |
+| Python / LangGraph | Assemble context, invoke tools, persist session checkpoints in SQLite | [Graph](assistant/graph.py) · [Registry](assistant/registry.py) · [Checkpoints](assistant/checkpoint.py) |
+| Spring Boot / MCP | Verify identity and enforce access to processes, drafts and reviews | [Events](ruoyi-admin/src/main/java/com/ruoyi/web/assistant/AssistantWeb.java) · [Tools](ruoyi-admin/src/main/java/com/ruoyi/web/assistant/AssistantMcp.java) |
+| Flowable / MySQL | Check the reviewed draft version, start the workflow and record a receipt in one transaction | [Review](ruoyi-flowable/src/main/java/com/ruoyi/flowable/service/process/AssistantReviewService.java) · [Submission](ruoyi-flowable/src/main/java/com/ruoyi/flowable/service/process/AssistantSubmissionService.java) |
 
-- Manage process categories, dynamic forms, BPMN models, versions, and deployment state.
-- Import, export, preview source, run linting and token simulation, and edit node properties in the BPMN.js designer.
-- Validate BPMN on the backend before deployment. Freeze form, extension, DMN, and SLA snapshots on deployment, then suspend the old definition while in-flight instances continue.
+The [v2 tool contract](docs/specs/travel-expense-assistant/tool-contracts.json) defines nine MCP tools. The model can propose creating or updating a draft and preparing a review. Only internal code can call `submit_reviewed` and `get_submission_result`. Rebuild Java and restart Python together after contract changes.
 
-### Requests and approvals
+## Evaluation
 
-- Use dedicated views for new requests, my requests, inbox, claimable tasks, completed work, and CC notifications.
-- Start, withdraw, cancel, terminate, suspend, and activate process instances; claim, approve, delegate, transfer, return, and reject tasks.
-- Run ALL and ANY multi-instance approval modes, add or remove approvers dynamically, and handle revision conflicts in multi-instance approval and return flows.
-- Persist submission and deployment form snapshots. Attachment handling covers object-level authorization, quotas, binding, downloads, deletion, and physical cleanup.
+- [Review and submission tests](docs/verification/travel-expense-assistant/t5.md) cover requests without attachments, stale cards, transaction rollback, and outcome checks. Attachment handling and recovery across processes need additional testing.
+- [Model evaluation](docs/verification/travel-expense-assistant/t7.md#dev-results) used a live model with simulated business data. Of 23 text scenarios, 17 passed every recorded run. Failures included treating historical values as current and overwriting a field after a version conflict without asking again. The 12 held-out scenarios remain untested. These results do not estimate production accuracy.
 
-### Advanced workflows and integration
+## Workflow platform
 
-- Use exclusive, parallel, inclusive, and event gateways.
-- Run controlled repeat approval with an exit condition, maximum iterations, and an audit trail for each round.
-- Use BPMN Error, Escalation, boundary timers, business calendars, approval SLAs, and DMN decisions.
-- Use controlled Java/CEL, HTTP and SQL connectors, integration credentials, and runtime event endpoints.
-- Participant, MessageFlow, and multi-pool collaboration are backed by persistent delivery, idempotency, ordering, retries, dead letters, and auditing.
+This repository extends [feng-shan-jian/ApprovaPlat](https://github.com/feng-shan-jian/ApprovaPlat) with an employee assistant. The underlying RuoYi, Spring Boot 4, Flowable 8, and Vue 3 platform still supports direct form submission.
 
-### Authorization, data, and operations
+| Area | Features |
+| --- | --- |
+| Design and release | Dynamic forms, BPMN.js modeling and simulation, deployment validation, versions, form and decision snapshots |
+| Requests and tasks | Drafts, attachments, claims, returns, withdrawals, transfers, delegation, multi-instance approvals, dynamic approver changes |
+| Workflows and integration | Gateways, timers, calendars, SLA, DMN, controlled loops, pool collaboration, HTTP and SQL connectors |
+| Access and audit | Object-level authorization, comments, execution history, runtime snapshots, health checks and metrics |
 
-- Separate design, submission, approval, administration, and audit duties, with object-level authorization for instances, tasks, deployments, attachments, and audit data.
-- Keep Flowable and business data in the same primary datasource and transaction boundary. Backend runtime facts and the formal database form the single authoritative workflow state.
-- Reload process instances, deployed BPMN, and historical execution paths.
-- Provide health checks, runtime snapshots, Micrometer/Prometheus metrics, attachment cleanup locks, and runtime readiness validation.
+![Dynamic multi-instance workflow designer](docs/assets/readme/workflow-designer.png)
 
-## Screenshots
+<details>
+<summary>View procurement forms, process design, approval history and execution traces</summary>
 
 ### Purchase request form
 
@@ -140,27 +151,18 @@ The view below shows a dynamic multi-instance approval completed in a real front
 
 ![ApprovaPlat completed dynamic multi-instance approval](docs/assets/readme/process-trace.png)
 
-## Production acceptance boundary
+</details>
 
-- Production fixes `flowable.database-schema-update=false`; maintained repository SQL and runtime validation provide the schema update path.
-- Controlled loops execute business repetition, while standard loops retain XML round-trip support.
-- Async executors are disabled by default. Enable them only after validating the database, topology, capacity, monitoring, and execution coordination for timers, SLAs, and background work.
-- Validate multi-node operation and failure recovery, shared attachment storage, idempotency and failure recovery for external HTTP/SQL calls, capacity, backup recovery, and long-duration stability in the target environment before production use.
+## Manual platform startup
 
-## Quick start
+Use the same Java, Maven, Node.js, npm, Docker Compose and PowerShell prerequisites as above. This path starts only the base platform. Use [Quick start](#quick-start) for the Python assistant.
 
-### Requirements
-
-- JDK 17+
-- Maven 3.9+
-- Node.js 20+
-- npm 10+
-- Docker with Docker Compose
-- PowerShell 7.4+ (`pwsh`) for the repository verification scripts
+<details>
+<summary>Run MySQL, Redis, Java and Vue separately</summary>
 
 ### First-time development
 
-Set the existing development environment's connection values in the current PowerShell process:
+Set the existing development environment's connection values in the current PowerShell process.
 
 ```powershell
 $env:APPROVAPLAT_MYSQL_VOLUME = '<existing volume name, or a new name for first use>'
@@ -169,7 +171,7 @@ $env:RUOYI_DB_USERNAME = '<development account other than root>'
 $env:RUOYI_DB_PASSWORD = '<development account password>'
 ```
 
-For an existing volume, use its existing credentials. These variables create accounts only when initializing an empty volume; they do not change existing MySQL accounts. Start MySQL 8 and Redis from the repository root:
+For an existing volume, use its existing credentials. These variables create accounts only when initializing an empty volume. They do not change existing MySQL accounts. Start MySQL 8 and Redis from the repository root.
 
 ```powershell
 docker compose up -d
@@ -178,7 +180,7 @@ docker compose ps
 
 When the selected volume is initialized for the first time, MySQL runs the [initialization script](docker/mysql/init.sh). Wait until both MySQL and Redis report `healthy` in `docker compose ps` before starting the application. An existing volume is not initialized again.
 
-Install the frontend dependencies:
+Install the frontend dependencies.
 
 ```powershell
 Set-Location ruoyi-ui
@@ -187,7 +189,7 @@ npm ci
 
 Open the repository root in IDEA and import the root `pom.xml`. Set the same `RUOYI_DB_USERNAME` and `RUOYI_DB_PASSWORD` in the run configuration, then run `RuoYiApplication` from `ruoyi-admin`. An already running IDEA process does not inherit variables set later in PowerShell. Druid Monitor and the upload directory can use their defaults.
 
-Start the frontend from `ruoyi-ui`:
+Start the frontend from `ruoyi-ui`.
 
 ```powershell
 npm run dev
@@ -197,13 +199,13 @@ Open `http://127.0.0.1:1024`. The clean local baseline account is `admin` with i
 
 ### Daily development
 
-Run from the repository root:
+Run from the repository root.
 
 ```powershell
 docker compose up -d
 ```
 
-Then run `RuoYiApplication` in IDEA and execute the following command from `ruoyi-ui`:
+Then run `RuoYiApplication` in IDEA and execute the following command from `ruoyi-ui`.
 
 ```powershell
 npm run dev
@@ -211,13 +213,13 @@ npm run dev
 
 ### Stop and local defaults
 
-Use the following command for a normal stop:
+Stop the IDE application and Vite, then stop the containers.
 
 ```powershell
 docker compose down
 ```
 
-The application and verification share local MySQL at `127.0.0.1:13306/approvaplat`. Supply the application credentials through `RUOYI_DB_USERNAME` and `RUOYI_DB_PASSWORD` in the current process. Compose additionally requires the explicitly approved `APPROVAPLAT_MYSQL_VOLUME` and `APPROVAPLAT_MYSQL_ROOT_PASSWORD`. Initialization is for an approved empty volume only; never replay it over existing data. Redis uses `127.0.0.1:6379` without a password. The default upload directory is `${user.home}/.approvaplat/uploads`. Database verification also requires the instance registration and explicit per-run opt-in described in [CONTRIBUTING.md](CONTRIBUTING.md).
+The application and verification share local MySQL at `127.0.0.1:13306/approvaplat`. Supply the application credentials through `RUOYI_DB_USERNAME` and `RUOYI_DB_PASSWORD` in the current process. Compose additionally requires the explicitly approved `APPROVAPLAT_MYSQL_VOLUME` and `APPROVAPLAT_MYSQL_ROOT_PASSWORD`. Initialization is for an approved empty volume only. Never replay it over existing data. Redis uses `127.0.0.1:6379` without a password. The default upload directory is `${user.home}/.approvaplat/uploads`. Database verification also requires the instance registration and explicit per-run opt-in described in [CONTRIBUTING.md](CONTRIBUTING.md).
 
 Druid Monitor is disabled by default. To enable it temporarily, set `DRUID_MONITOR_ENABLED=true`, open `http://localhost:8080/druid/`, and sign in with local username `ap` and password `123456`.
 
@@ -227,17 +229,33 @@ The runtime reads only v2 workflow artifacts. If an existing database contains v
 
 See the [architecture guide](docs/architecture.md) for current module responsibilities and transaction boundaries, and the [verification history](docs/verification-history.md) for completed checks and their scope. Both documents are in Chinese.
 
+</details>
+
+## Production acceptance boundary
+
+- Production fixes `flowable.database-schema-update=false`. Maintained repository SQL and runtime validation provide the schema update path.
+- Controlled loops execute business repetition, while standard loops retain XML round-trip support.
+- Async executors are disabled by default. Enable them only after validating the database, topology, capacity, monitoring, and execution coordination for timers, SLAs, and background work.
+- Validate multi-node operation and failure recovery, shared attachment storage, idempotency and failure recovery for external HTTP/SQL calls, capacity, backup recovery, and long-duration stability in the target environment before production use.
+
 ## Development and testing
 
-Run the daily quick checks from the repository root:
+After running `npm ci` in `ruoyi-ui`, check the assistant contract from the repository root. The second command uses the default Python environment created by the Windows startup script. If you set `ASSISTANT_PYTHON`, use that interpreter instead.
+
+```powershell
+node .\bin\verify-assistant-contracts.cjs
+& .\.local\assistant\venv\Scripts\python.exe -B -X utf8 -m unittest assistant.tests.test_review assistant.tests.test_draft
+```
+
+Run the daily quick checks from the repository root.
 
 ```powershell
 pwsh -NoProfile -File ./bin/verify-rules.ps1 -Mode Quick
 ```
 
-`Quick` runs backend local/H2 tests, frontend lint/contracts/build, and architecture and diff checks. It removes external MySQL/Redis test environment variables in the Maven child process. Real MySQL/Redis and browser acceptance require their own modes and prerequisites. Direct `mvn clean verify` still selects database tests from the current environment; see [CONTRIBUTING](CONTRIBUTING.md#验证).
+`Quick` runs backend local/H2 tests, frontend lint/contracts/build, and architecture and diff checks. It removes external MySQL/Redis test environment variables in the Maven child process. Real MySQL/Redis and browser acceptance require their own modes and prerequisites. Direct `mvn clean verify` still selects database tests from the current environment. See [CONTRIBUTING](CONTRIBUTING.md#验证).
 
-For frontend-only checks:
+Run these commands to check just the frontend.
 
 ```powershell
 Set-Location ruoyi-ui
@@ -252,6 +270,7 @@ Tests cover core Flowable workflow chains, transactions, authorization, idempote
 
 | Area                  | Technology                                             |
 | --------------------- | ------------------------------------------------------ |
+| Assistant             | Python, FastAPI, LangGraph, SQLite, MCP, DeepSeek |
 | Backend               | Java 17, Spring Boot 4.0.6                             |
 | Workflow and decision | Flowable 8.0.0 Process / DMN                           |
 | Data                  | MyBatis, MySQL 8, Redis                                |
@@ -265,6 +284,8 @@ Tests cover core Flowable workflow chains, transactions, authorization, idempote
 
 ```text
 ApprovaPlat/
+|- assistant/    Python assistant, LangGraph, tools and tests
+|- deploy/       Windows startup, shutdown and schema scripts
 |- pom.xml       Maven reactor entry point
 |- ruoyi-*/      Spring Boot backend modules and Flowable domain module
 |- ruoyi-ui/     Vue 3 frontend, workflow designer, and frontend tests
@@ -285,4 +306,4 @@ For a new BPMN element or approval action, explain how it is edited, how it runs
 
 ApprovaPlat builds on open-source projects including [RuoYi-Vue](https://github.com/yangzongzhuan/RuoYi-Vue), [Flowable](https://github.com/flowable/flowable-engine), and [bpmn.io](https://github.com/bpmn-io/bpmn-js).
 
-This is an independent open-source project with its own release and support boundaries. The code is available under the [MIT License](LICENSE).
+The [MIT License](LICENSE) retains the original copyright notice.
