@@ -71,6 +71,7 @@ const showSearch = ref(true)
 const rows = ref([])
 const total = ref(0)
 const queryParams = reactive(createQuery())
+let firstActivation = true
 
 /**
  * 创建本人草稿列表的初始查询条件。
@@ -213,6 +214,14 @@ function draftStatusType(row) {
 }
 
 loadList()
+// KeepAlive 首次激活复用上面的查询，之后每次回页都重新读取草稿。
+onActivated(() => {
+  if (firstActivation) {
+    firstActivation = false
+    return
+  }
+  loadList()
+})
 </script>
 
 <style scoped>

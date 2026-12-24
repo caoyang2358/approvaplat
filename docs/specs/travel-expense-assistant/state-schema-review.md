@@ -21,7 +21,7 @@
 | id、role | 用户消息 id 复用经鉴权的输入事件标识。助手消息、工具消息有独立消息 ID。Harness 核验或分配标识并指定角色 | 与消息同寿命，被引用时保留 | 角色可见，ID 按引用需要可见 |
 | user.content、assistant.content | 员工原话／助手实际回复 → Harness。不要求选择或上传事件再附一段文字 | 保住未答问题、有关的员工依据与必要答复 | 原角色、按需可见 |
 | user.replyTo（可选） | 界面实际回复的消息 ID，经员工及会话归属检查 → Harness | 保留关系与仍需引用的原问题或可找回证据 | 可见。关系真实，用途由 LLM 理解；普通回复不强制绑定写入对象 |
-| user.fileRefs[]（可选） | Java 已接收且允许本人使用的文件引用 → Harness | 原件及暂存归属由 Java 持久保存，State 留引用；尚待处理时保留 | 可见获权引用及必要文件信息。原件和凭据不入 State |
+| 用户输入边界 | [TDEC-037](design.md#tdec-037) 撤销未启用的上传引用 | 保留 content、replyTo 与受信 uiEvent | 文本提及文件不构成上传事实 |
 | user.uiEvent（仅实际界面事件，按需） | 工作台真实流程选择，由入口验证事件来源及本人归属。user.id 标识原事件；uiEvent.type 标明含义。可选 definitionId 和 deploymentId 成对保存 | 能耐久找回同一实际事件时可只存引用及类型，否则保存必要的当时载荷 | 按权限呈现事件事实。普通自然语言消息不得生成 uiEvent |
 | assistant.toolCalls[].id、name、args | 模型提议的工具名和参数 → Harness 归一化调用 ID 并记录。一次回复可有多个调用 | 保留调用及其配对结果，恢复时沿用原调用 ID | 可见模型侧参数；提议本身没有执行证明 |
 | tool.toolCallId、tool.result | MCP 返回经工具契约验证的结构化结果 → Harness 按原调用 ID 写入。创建成功回执含 draftId 和当时的 revision | 仍需辨认草稿、解释历史或完成恢复时保留配对证据 | 仅展示获权结果。历史值表示读取或执行当时的事实 |
@@ -50,10 +50,10 @@ Java 是审阅卡、针对该版的员工授权和提交结果的权威来源。
     {"id":"R13","role":"tool","toolCallId":"C13","result":{"items":[{"definitionId":"travel:2:17","deploymentId":"dep-9","processKey":"travel","processName":"差旅报销","category":null,"version":2}],"total":1}},
     {"id":"A40","role":"assistant","content":"杭州这次可以用差旅报销流程。"},
     {"id":"U40","role":"user","content":"杭州这笔就用你刚推荐的差旅报销。"},
-    {"id":"U41","role":"user","content":"杭州的车费是 860 元。","fileRefs":["F17"]},
+    {"id":"U41","role":"user","content":"杭州的车费是 860 元。"},
     {"id":"A41","role":"assistant","toolCalls":[{
-      "id":"C17","name":"create_draft","args":{"definitionId":"travel:2:17","deploymentId":"dep-9","fields":{"amount":860},"files":[{"fileRef":"F17"}]},
-      "writeBinding":{"inputEventId":"U41","request":{"definitionId":"travel:2:17","deploymentId":"dep-9","fields":{"amount":860},"files":[{"fileRef":"F17"}],"requestKey":"K17"}}
+      "id":"C17","name":"create_draft","args":{"definitionId":"travel:2:17","deploymentId":"dep-9","fields":{"amount":860}},
+      "writeBinding":{"inputEventId":"U41","request":{"definitionId":"travel:2:17","deploymentId":"dep-9","fields":{"amount":860},"requestKey":"K17"}}
     }]}
   ]
 }

@@ -38,14 +38,12 @@ def local_control(policy, catalog):
     if "get_submission_result" not in catalog or "get_submission_result" not in policy["allowedMcp"]:
         return None
     permitted = policy.get("allowedPurposes", [])
-    purposes = [p for p in ("check_submission", "resume_fields", "resume_review")
+    purposes = [p for p in _LOCAL_SPEC["purposes"]
                 if p in permitted and (p == "check_submission" or "review-actions" in policy.get("controlEndpoints", []))]
     if not purposes:
         return None
     schema = copy.deepcopy(_LOCAL_SPEC["modelInputSchema"])
     schema["properties"]["purpose"]["enum"] = purposes
-    schema.pop("if")
-    schema.pop("then")
     description = "仅限员工明确要求且目标确定。含糊先澄清，不提供提交授权。" + "".join(
         p + " " + _LOCAL_SPEC["purposes"][p] for p in purposes)
     return CatalogEntry(LOCAL, "harness_local", "local", description, {}, {}, schema,
@@ -59,7 +57,7 @@ class ToolRegistry:
                 contract = json.load(stream, object_pairs_hook=self._unique_object)
         except (OSError, json.JSONDecodeError, CatalogError) as error:
             raise CatalogError("Signed tool contract cannot be read") from error
-        if contract.get("contractVersion") != 1:
+        if contract.get("contractVersion") != 2:
             raise CatalogError("Unsupported signed contract version")
         self.signed_version = contract["contractVersion"]
         if not isinstance(contract.get("tools"), list):
@@ -83,7 +81,7 @@ class ToolRegistry:
 
     def _validate_signed(self) -> None:
         names = set(self._contract)
-        if len(names) != 11 or any(
+        if len(names) != 9 or any(
             self._contract[name]["access"] != "internal"
             for name in ("submit_reviewed", "get_submission_result")
         ):

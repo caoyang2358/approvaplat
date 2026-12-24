@@ -24,7 +24,7 @@ class ToolRegistryTests(unittest.TestCase):
             self.contract = json.load(stream)
 
     def test_signed_inventory_accepts_implicit_2020_and_explicit_draft7(self) -> None:
-        self.assertEqual(len(self.registry._contract), 11)
+        self.assertEqual(len(self.registry._contract), 9)
         draft7 = self.registry._contract["describe_start_form"]["outputSchema"]
         self.assertEqual(draft7["$schema"], "http://json-schema.org/draft-07/schema#")
 
@@ -38,7 +38,7 @@ class ToolRegistryTests(unittest.TestCase):
             "inputSchema": signed["inputSchema"],
             "outputSchema": signed["outputSchema"],
             "_meta": {
-                "com.approvaplat/contractVersion": 1,
+                "com.approvaplat/contractVersion": 2,
                 "com.approvaplat/schemaDigest": f"{input_digest}.{output_digest}",
             },
         }
@@ -46,7 +46,7 @@ class ToolRegistryTests(unittest.TestCase):
             "name": "submit_reviewed",
             "inputSchema": {},
             "outputSchema": {},
-            "_meta": {"com.approvaplat/contractVersion": 1},
+            "_meta": {"com.approvaplat/contractVersion": 2},
         }]
         entries = self.registry.discover(remote, "catalog-1", "employee-session-event")
         self.assertEqual([entry.name for entry in entries], ["list_startable_processes"])
@@ -66,7 +66,7 @@ class ToolRegistryTests(unittest.TestCase):
     def test_duplicate_json_object_keys_are_rejected(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             path = Path(temporary) / "contract.json"
-            path.write_text('{"contractVersion":1,"contractVersion":1,"tools":[]}', encoding="utf-8")
+            path.write_text('{"contractVersion":2,"contractVersion":2,"tools":[]}', encoding="utf-8")
             with self.assertRaises(CatalogError):
                 ToolRegistry(str(path))
 

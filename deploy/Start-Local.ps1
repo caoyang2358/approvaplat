@@ -95,8 +95,19 @@ try {
     $python = (Resolve-Path -LiteralPath $python).Path
     $assistant = Get-RecordedProcess $state.assistant
     $backend = Get-RecordedProcess $state.backend
-    if (!$assistant -and (Get-NetTCPConnection -State Listen -LocalPort 18444 -ErrorAction SilentlyContinue)) {
-        throw '助手端口已由其他服务使用。请先停止已有助手实例。'
+    if (!$assistant) {
+        $assistantListener = Get-NetTCPConnection -State Listen -LocalPort 18444 -ErrorAction SilentlyContinue |
+            Select-Object -First 1
+        if ($assistantListener) {
+            $candidate = Get-Process -Id $assistantListener.OwningProcess -ErrorAction SilentlyContinue
+            if (!$candidate -or $candidate.ProcessName -ne 'python' -or
+                [IO.Path]::GetFullPath($candidate.Path) -cne [IO.Path]::GetFullPath($python)) {
+                throw '助手端口已由其他服务使用。请先停止已有助手实例。'
+            }
+            $assistant = $candidate
+            $state.assistant = @{ id = $candidate.Id; started = $candidate.StartTime.ToUniversalTime().Ticks.ToString() }
+            $state | ConvertTo-Json | Set-Content -LiteralPath $statePath -Encoding utf8
+        }
     }
     $tlsDirectory = Join-Path $assistantRoot 'tls'
     $ca = Join-Path $tlsDirectory 'ca.pem'
@@ -190,7 +201,11 @@ try {
             $assistantEnv.DEEPSEEK_API_KEY = [PSCredential]::new('project', $protected).GetNetworkCredential().Password
         }
         $assistant = Start-Process -FilePath $python -ArgumentList @('-m', 'assistant.server') -WorkingDirectory $projectRoot -WindowStyle Hidden -Environment $assistantEnv -RedirectStandardOutput (Join-Path $logRoot 'assistant.out.log') -RedirectStandardError (Join-Path $logRoot 'assistant.err.log') -PassThru
-        $state.assistant = @{ id = $assistant.Id; started = $assistant.StartTime.ToUniversalTime().Ticks.ToString() }
+        Wait-Http 'https://127.0.0.1:18444/health' $assistant
+        $listener = Get-NetTCPConnection -State Listen -LocalPort 18444 -ErrorAction Stop |
+            Select-Object -First 1
+        $listenerProcess = Get-Process -Id $listener.OwningProcess -ErrorAction Stop
+        $state.assistant = @{ id = $listenerProcess.Id; started = $listenerProcess.StartTime.ToUniversalTime().Ticks.ToString() }
         $state | ConvertTo-Json | Set-Content -LiteralPath $statePath -Encoding utf8
     }
     Wait-Http 'https://127.0.0.1:18444/health' $assistant

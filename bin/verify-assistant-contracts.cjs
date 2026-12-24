@@ -1,4 +1,4 @@
-// T0 offline checks against the signed application and model-side contracts.
+// Offline checks against the signed application and model-side contracts.
 const assert = require('node:assert/strict')
 const { createRequire } = require('node:module')
 const { resolve } = require('node:path')
@@ -13,14 +13,15 @@ const draftId = 'a13aebe2-8495-4e74-8cbe-214ab55382aa'
 const inputs = {
   create_draft: { definitionId: 'definition-1', deploymentId: 'deploy-1', fields: { amount: 860 } },
   patch_draft: { draftId, expectedRevision: 7, changes: { fields: { amount: 860 } } },
-  assign_files: { draftId, expectedRevision: 7, items: [{ fileRef: 'file-1', field: 'invoice' }] },
   prepare_review: { draftId, expectedRevision: 7 }
 }
 
-assert.equal(contractVersion, 1)
-assert.equal(new Set(tools.map(tool => tool.name)).size, 11)
-assert.equal(tools.length, 11)
+assert.equal(contractVersion, 2)
+assert.equal(new Set(tools.map(tool => tool.name)).size, 9)
+assert.equal(tools.length, 9)
 assert.deepEqual(tools.filter(t => t.access === 'guarded').map(t => t.name).sort(), Object.keys(inputs).sort())
+const retired = ['read_file_content', 'assign_files']
+assert.ok(tools.every(t => !retired.includes(t.name)))
 const visible = []
 for (const tool of tools) {
   const wire = ajv.compile(tool.inputSchema)
@@ -33,6 +34,9 @@ for (const tool of tools) {
     assert.ok(!model(bound), tool.name)
     assert.ok(!wire(proposal), tool.name)
     assert.ok(wire(bound), tool.name)
+    const obsolete = tool.name === 'prepare_review' ? { exclusions: [] } : { files: [{ fileRef: 'F1' }] }
+    assert.ok(!model({ ...proposal, ...obsolete }))
+    assert.ok(!wire({ ...bound, ...obsolete }))
   }
   if (['agent', 'guarded'].includes(tool.access)) visible.push(tool.name)
 }
@@ -40,7 +44,7 @@ assert.deepEqual(tools.filter(t => t.access === 'internal').map(t => t.name).sor
   ['get_submission_result', 'submit_reviewed'])
 assert.equal(control.name, 'handle_review_request')
 visible.push(control.name)
-assert.equal(new Set(visible).size, 10)
+assert.equal(new Set(visible).size, 8)
 const checkView = names => {
   assert.ok(!names.includes('submit_reviewed') && !names.includes('get_submission_result'))
 }
@@ -53,8 +57,11 @@ const message = { schemaVersion: 2, messages: [{ role: 'user', id: 'e1', content
 assert.ok(state(message))
 assert.ok(!state({ ...message, cases: [] }))
 const validateControl = ajv.compile(control.modelInputSchema)
-assert.ok(validateControl({ purpose: 'withdraw_exclusion', draftId, reviewId: 'r1' }))
-assert.ok(!validateControl({ purpose: 'withdraw_exclusion', draftId }))
-assert.ok(!validateControl({ purpose: 'submit_reviewed', draftId }))
-console.log('PASS: 22 MCP schemas, 4 guarded projections, State v2, local control input')
-console.log('PASS: 4 model/wire requestKey comparisons, Case root, control purpose and review binding, 2 internal exclusions (static catalog)')
+const purposes = ['check_submission', 'resume_fields', 'resume_review']
+assert.deepEqual(Object.keys(control.purposes), purposes)
+for (const purpose of purposes) assert.ok(validateControl({ purpose, draftId }))
+for (const purpose of ['withdraw_exclusion', 'resume_files', 'submit_reviewed']) {
+  assert.ok(!validateControl({ purpose, draftId, reviewId: 'r1' }))
+}
+assert.ok(!state({ schemaVersion: 2, messages: [{ role: 'user', id: 'e1', fileRefs: ['F1'] }] }))
+console.log('PASS: 9 MCP tools, 3 guarded projections, 2 internal tools, 3 local purposes, State v2, no attachment actions')

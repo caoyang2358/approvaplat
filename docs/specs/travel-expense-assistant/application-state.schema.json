@@ -1,7 +1,7 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
-  "title": "Application State v2 · TDEC-013 已签收",
-  "$comment": "TDEC-013 签收逻辑结构。自然语言流程确认保留原始对话证据。uiEvent 仅来自已验证的真实界面事件，id 可引用原事件。来源、跨消息引用、回执唯一性与写前耐久由程序验证。",
+  "title": "Application State v2 · TDEC-013 / TDEC-037",
+  "$comment": "TDEC-037 取消未启用的对话附件输入。自然语言流程确认保留原始对话证据。uiEvent 仅来自已验证的真实界面事件，id 可引用原事件。来源、跨消息引用、回执唯一性与写前耐久由程序验证。",
   "type": "object",
   "required": ["schemaVersion", "messages"],
   "additionalProperties": false,
@@ -36,20 +36,11 @@
           "minLength": 1
         },
         "replyTo": {"$ref":"#/definitions/id"},
-        "fileRefs": {
-          "type": "array",
-          "minItems": 1,
-          "items": {"$ref":"#/definitions/id"},
-          "uniqueItems": true
-        },
         "uiEvent": {"$ref":"#/definitions/uiEvent"}
       },
       "anyOf": [
         {
           "required": ["content"]
-        },
-        {
-          "required": ["fileRefs"]
         },
         {
           "required": ["uiEvent"]

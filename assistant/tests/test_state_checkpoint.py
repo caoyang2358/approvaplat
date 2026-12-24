@@ -75,14 +75,15 @@ class StateTests(unittest.TestCase):
         ]:
             with self.subTest(delta=delta), self.assertRaises(StateConflict):
                 merge_messages(state, delta)
-        file = {"id": "E2", "role": "user", "fileRefs": ["F1"], "replyTo": "A1"}
+        reply = {"id": "E2", "role": "user", "content": "继续", "replyTo": "A1"}
         selected = {
             "id": "E3",
             "role": "user",
             "uiEvent": {"type": "process_selected", "definitionId": "d1", "deploymentId": "p1"},
         }
-        self.assertEqual(merge_messages(state, [file, selected])[-2:], [file, selected])
+        self.assertEqual(merge_messages(state, [reply, selected])[-2:], [reply, selected])
         for root in [
+            {"schemaVersion": 2, "messages": [dict(reply, fileRefs=["F1"])]},
             {"schemaVersion": 2, "messages": [], "case": {}},
             {"schemaVersion": 2, "messages": [dict(selected, uiEvent={"type": "submit"})]},
         ]:

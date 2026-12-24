@@ -147,6 +147,8 @@ ApprovaPlat 因此以 Flowable 8 为运行核心，把设计、部署、发起�
 
 ## 快速开始
 
+Windows 本机也可使用 [一键部署脚本](deploy/README.md)：在根目录执行 `pwsh -File .\deploy\Start-Local.ps1`，自动启动数据库、构建并运行前后端。网页入口为 `http://127.0.0.1:1024`。
+
 ### 环境要求
 
 * JDK 17+

@@ -1,5 +1,6 @@
 # 员工审批 Agent 技术详细设计
 
+> **现行范围 · 2026-12-20**　以 [TDEC-037](design.md#tdec-037) 和 [v2 工具契约](tool-contracts.json) 为准。涉及附件办理、排除或撤回的早期示例仅供溯源。保留原有元数据权限、字段保护与无附件检查。实施门槛统一见[当前矩阵](verification-plan.md)。
 **V1 详细设计已于 2026-12-02 整体签收并结项。** [Spec](spec.md)和[架构决定](design.md#12-tdec-004-自主审批-agent-的边界已确认)是基线。本文只设计怎样落实已有要求。关键词检索、可选的流程资料召回，都只能在 DEC-014 范围内的本人候选中工作；不把政策问答、建模或审批人办理扩入 V1。
 
 **签收记录。** [最小 State](state-schema-review.md) 与 [Context Assembly](context-assembly-review.md) 已完成设计评审，历史复用适用[产品 DEC-015](spec.md#2-已确认的产品决定)。[TDEC-028](design.md#tdec-028) 整体签收 [prepare_review](#prepare-review)，[TDEC-029](design.md#tdec-029) 联合签收 [submit_reviewed](#submit-reviewed) 与 [get_submission_result](#get-submission-result)，Tool Contract 章节已结项。 [TDEC-030](design.md#tdec-030) 已整体签收[第 3 章](#action-validation)，[TDEC-031](design.md#tdec-031) 已签收[第 4 章确定性子流程](#controlled-subprocesses)，[TDEC-032](design.md#tdec-032) 已整体签收[第 5 章](#mcp-registry-identity)。[TDEC-033](design.md#tdec-033) 已签收[第 6 章](#tool-executor)。[TDEC-034](design.md#tdec-034) 签收会话标识，[TDEC-035](design.md#tdec-035) 与 [TDEC-036](design.md#tdec-036) 分别记录主图及运行控制的联合签收。实施交接见[代码归属](#implementation-ownership)及[验收计划](verification-plan.md#implementation-stages)。
@@ -44,7 +45,7 @@ MCP Client 可以发现工具并发起调用。Harness 按 MCP 实际能力、�
 | MCP 契约分类 | 谁能发起 | 项目中的例子 |
 | --- | --- | --- |
 | 模型可见的查询（agent） | LLM 可提议，Harness 以员工身份请求 | 列可发起流程、读选定的部署表单、读取本人草稿。 |
-| 模型可提议的受控动作（guarded） | LLM 给出业务意图，Harness 与 Java 分别检查执行条件 | 创建或局部修改草稿、按栏归入附件、准备待展示的 Review。准备审阅可能建立记录，员工授权仍是独立事件。 |
+| 模型可提议的受控动作（guarded） | LLM 给出业务意图，Harness 与 Java 分别检查执行条件 | 创建或局部修改草稿、准备待展示的 Review。准备审阅可能建立记录，员工授权仍是独立事件。 |
 | 程序内部工具（internal） | 由受信入口或程序的动作校验触发，独立于模型提议工具的通道 | 可信授权才可提交。员工查询原申请或执行依赖其状态的动作时，程序按原 Operation 核对。核对虽只读，触发时机仍受 DEC-012 约束。 |
 
 **粒度建议。** 每项工具应有一个能单独判断成功的业务结果。列候选与读取某份表单可以分开，很多查询无需加载整张表单。改杭州金额则适合一次完成，Java 适配层负责保留其他字段和附件、以原版本保存；若把整表重建交给模型，一次遗漏可能清掉原值。现有草稿删除、管理员运维和工作台文件二进制上传都有原入口，V1 工具目录只取办理所需的能力。[表单查询](../../../ruoyi-flowable/src/main/java/com/ruoyi/flowable/service/process/WorkflowProcessDefinitionQueryService.java#L160) · [现有草稿保存](../../../ruoyi-flowable/src/main/java/com/ruoyi/flowable/service/process/WorkflowProcessDraftService.java#L225) · [附件入口](../../../ruoyi-admin/src/main/java/com/ruoyi/web/controller/workflow/WfAttachmentController.java#L58)
@@ -244,7 +245,7 @@ Java 和审批渲染器列出相同的 17 个标签，支持 colFormItem、rowFo
 {"definitionId":"travel:2:def-17","deploymentId":"dep-9"}
 ```
 
-成功的 structuredContent 如下。若员工已说“杭州交通费 860 元”，Agent 可以沿用已有金额并询问仍缺的票据；具体缺项还要结合实际草稿或已提供材料判断。
+成功的 structuredContent 如下。若员工已说“杭州交通费 860 元”，Agent 可以沿用已有金额，结合实际草稿核对缺项。需要上传票据时引导员工到原平台办理。
 
 ```json
 {
@@ -265,22 +266,22 @@ Java 和审批渲染器列出相同的 17 个标签，支持 colFormItem、rowFo
 
 **签收结果。** 按 TDEC-009 签收，DEC-014 仅调整适用范围与相应输出。复杂表单投影、实际组件覆盖、真实员工权限与 MCP 调用留待开发及验收。范围内可正常发起的流程若返回 FORM_UNSUPPORTED，仍记为 AC-08 未通过。[决定记录](design.md) · [验收对照](verification-plan.md)
 
-**后续写工具的共同约束。** Java 按同一部署、本人权限和页面编辑规则计算可写字段，检查模型提议的每一个变动。建稿或改稿时对不可写字段设值、整表替换、改行或清空，均整次拒绝。附件归栏或移出同样检查涉及的栏位。未提及字段由 Java 在原期望版本上保留：读取本人草稿的权威值，合并获准变动后复用版本条件更新。仅展示表格的既有行不经模型重建。若正式校验要求有值但该只读项缺失，提示具体阻碍，不让员工编造补填。现有 save 在事务内校验传入 variables 后写回整份数据，助手的局部合并和有效可写校验属于待实现适配。[现有草稿保存](../../../ruoyi-flowable/src/main/java/com/ruoyi/flowable/service/process/WorkflowProcessDraftService.java#L225)
+**后续写工具的共同约束。** Java 按同一部署、本人权限和页面编辑规则计算可写字段，检查模型提议的每一个变动。建稿或改稿时对不可写字段设值、整表替换、改行或清空，均整次拒绝。不接受上传栏变更。未提及字段由 Java 在原期望版本上保留：读取本人草稿的权威值，合并获准变动后复用版本条件更新。仅展示表格的既有行不经模型重建。若正式校验要求有值但该只读项缺失，提示具体阻碍，不让员工编造补填。现有 save 在事务内校验传入 variables 后写回整份数据，助手的局部合并和有效可写校验属于待实现适配。[现有草稿保存](../../../ruoyi-flowable/src/main/java/com/ruoyi/flowable/service/process/WorkflowProcessDraftService.java#L225)
 
 <a id="draft-tools"></a>
 
 ### 草稿管理工具（职责和查询策略已确认）
 
-四个工具服务于原平台的真实草稿。新申请可直接建稿，可信上下文明确本人 draftId 时可直接读详情。TDEC-010 确认列表查询策略，TDEC-011 签收 create_draft。Context Assembly 设计评审完成后，四项草稿工具契约均已签收，当前进入附件归栏。
+四个工具服务于原平台的真实草稿。新申请可直接建稿，可信上下文明确本人 draftId 时可直接读详情。TDEC-010 确认列表查询策略，TDEC-011 签收 create_draft。Context Assembly 设计评审完成后，四项草稿工具契约均已签收。建稿和改稿遵循 DEC-017。
 
 | 工具 | 原平台可复用 | 助手适配与示例 |
 | --- | --- | --- |
 | list_my_drafts | GET /workflow/process/draft/list。按当前身份查 ACTIVE，支持流程名称、更新时间上下界，按更新时间和 ID 倒序分页，返回含可编辑性的摘要。 | 输入例如 `{"processName":"差旅报销"}` 或 `{}`。成功返回该员工全部符合条件且属于 V1 的活动草稿摘要 items 和 total（等于 items.length）。Java 优先一次完整查询，确需分块时在一致的读事务内汇总。仅处理摘要与部署范围依据，不能逐稿读正文。同一可靠读取范围内核对去重和完整性；缺块、变化致无法取全或结果无法完整交付时只返回明确错误，不返回部分成功。无匹配才返回空集合。原前端继续分页。[列表服务](../../../ruoyi-flowable/src/main/java/com/ruoyi/flowable/service/process/WorkflowProcessDraftService.java#L113) · [摘要 SQL](../../../ruoyi-flowable/src/main/resources/mapper/flowable/WfProcessDraftMapper.xml#L75) |
 | read_my_draft | GET /workflow/process/draft/{draftId} 按属主取详情，返回当前版本、字段值、业务主键和可用性。本人已提交记录可读但不可编辑。已删除的记录按未找到处理。 | 输入例如 `{"draftId":"a13aebe2-8495-4e74-8cbe-214ab55382aa"}`。Java 先要求草稿详情权及附件查询权，再校验本人及范围。按冻结快照投影字段和可读标签，附件名和栏位取授权元数据。直接引用需选人的本人旧稿只给范围原因。草稿快照中保存发起要求，可用已核实的对应版本判定；信息缺失须核实部署，不能一律当作空。字段齐备性在审阅时检验。[详情服务](../../../ruoyi-flowable/src/main/java/com/ruoyi/flowable/service/process/WorkflowProcessDraftService.java#L146) |
-| create_draft | POST /workflow/process/draft。Java 按当前身份检查可发起定义，在事务中保存部署快照、校验过的初始值及附件关联，生成 draftId，初始 revision 为 1。 | 确认流程且已有真实字段或本人附件时才创建。仅咨询或只确认流程不建空稿。适配层核对所选部署与范围，以稳定 requestKey 识别同一创建动作，重复输入或重放复用原回执。此幂等保证尚待实现。[建稿服务](../../../ruoyi-flowable/src/main/java/com/ruoyi/flowable/service/process/WorkflowProcessDraftService.java#L169) |
+| create_draft | POST /workflow/process/draft。Java 按当前身份检查可发起定义，在事务中保存部署快照、校验过的初始值及附件关联，生成 draftId，初始 revision 为 1。 | 确认流程且已有真实字段或业务主键时才创建。仅咨询或只确认流程不建空稿。适配层核对所选部署与范围，以稳定 requestKey 识别同一创建动作，重复输入或重放复用原回执。[建稿服务](../../../ruoyi-flowable/src/main/java/com/ruoyi/flowable/service/process/WorkflowProcessDraftService.java#L169) |
 | patch_draft | PUT /workflow/process/draft/{draftId} 校验本人、活动状态和 expectedVersion，处理完整 variables、附件关联及业务主键，以版本条件写回。 | 模型提议真实 draftId、本次变更依据的 expectedRevision 及 changes。Harness 核验目标与版本的可信来源，生成稳定请求键，并冻结该次调用。Java 校验可写字段，按原版本将明确设置或清空的项并入真实草稿，再完整保存。缺省键保留，禁止改展示表格或用普通字段改附件，旧版本冲突不覆盖。[保存服务](../../../ruoyi-flowable/src/main/java/com/ruoyi/flowable/service/process/WorkflowProcessDraftService.java#L225) |
 
-范围校验也适用于直接输入的草稿 ID、附件绑定、审阅和正式提交。先核实身份、属主与适用的权限、版本，再据绑定部署判定。原稿已填过人员也不能绕过。严禁给模型人员参数，或通过普通 fields、clearFields、保留变量等旁路设置或清空人员。适配器沿用原 DTO 对无发起选人要求的合法表示，不改写原平台人员数据或正式校验。提交结果未知时仍按 DEC-012 核对原 Operation，不因范围过滤而丢失已受理结果。
+范围校验也适用于直接输入的草稿 ID、审阅和正式提交。先核实身份、属主与适用的权限、版本，再据绑定部署判定。原稿已填过人员也不能绕过。严禁给模型人员参数，或通过普通 fields、clearFields、保留变量等旁路设置或清空人员。适配器沿用原 DTO 对无发起选人要求的合法表示，不改写原平台人员数据或正式校验。提交结果未知时仍按 DEC-012 核对原 Operation，不因范围过滤而丢失已受理结果。
 
 **已确认。** TDEC-010 确定查询只取完整的本人候选摘要，详情按需单独读取。回复杭州草稿的补问且目标明确时直接核对杭州草稿。若杭州、苏州都有可能，先查摘要，必要时读取可见字段并请员工辨认，确认指向之前不写。
 
@@ -288,10 +289,10 @@ Java 和审批渲染器列出相同的 17 个标签，支持 colFormItem、rowFo
 
 ### create_draft · 已有决定对契约的校正
 
-按 TDEC-012/013，员工确认流程并提供真实初始内容后，LLM 从获权历史提议 definitionId、deploymentId，以及 fields、businessKey、files 中至少一项。Harness 校验当前事件与版本依据，在原 Tool Call 的 writeBinding 中冻结实际请求和稳定 requestKey。Java 独立核验身份、版本、权限和业务数据。成功回执中的 draftId、创建时 revision 归原调用，后续按真实 draftId 办理。fileRef 可引用已核实的上传；单靠普通 replyTo、文件名或同城同流程都不能限定一笔写入。建稿前文件的具体持久化适配仍留附件章节。模型侧与 Java 侧均已从[目录](tool-contracts.json)去除 Case 标识。
+按 TDEC-012/013，员工确认流程并提供真实初始内容后，LLM 从获权历史提议 definitionId、deploymentId，以及 fields、businessKey 中至少一项。Harness 校验当前事件与版本依据，在原 Tool Call 的 writeBinding 中冻结实际请求和稳定 requestKey。Java 独立核验身份、版本、权限和业务数据。成功回执中的 draftId、创建时 revision 归原调用，后续按真实 draftId 办理。单靠普通 replyTo 或同城同流程都不能限定一笔写入。模型侧与 Java 侧均已从[目录](tool-contracts.json)去除 Case 标识。
 
 <details>
-<summary>TDEC-011 历史签收文本（下文 Case 相关约定已被 TDEC-012/013 取代）</summary>
+<summary>TDEC-011 历史签收文本（下文 Case 相关约定已被 TDEC-012/013 取代，附件相关约定已由 TDEC-037 撤销）</summary>
 
 
 **1. 职责和首次创建时机。** 员工已确认具体流程与部署，可信上下文指向一笔新申请，CaseBinding.draftId 为空，且员工已提供至少一项可保存的真实内容时，自动建立可在原平台继续填写的草稿。此前消息里员工明确给出的有效值同样可用。资料可以不齐，无须再问“要不要保存”。只咨询、只选流程、只有模板默认值、目标仍含糊，以及同一 Case 的创建结果仍未判定时，均不发起新的创建动作。已有绑定则按 ID 读取或修改。员工明确另开一笔时，使用独立 Case，即使两笔内容相同。
@@ -583,12 +584,12 @@ Java 优先一次完整查询摘要行，并在一致的只读视图内核实范
     {"key":"invoices","label":"发票","valueType":"UPLOAD_LIST"}
   ],
   "values":{"field101":"杭州","field102":1000,"field103":860,"field104":"R"},"businessKey":null,
-  "attachments":[{"fileRef":"f-17","field":"invoices","name":"高铁发票.pdf"},{"fileRef":"f-18","field":null,"name":"行程单.pdf"}],
+  "attachments":[{"fileRef":"f-17","field":"invoices","name":"高铁发票.pdf"}],
   "instanceId":null
 }
 ```
 
-员工可得到“杭州这份实际报销金额是 860 元，预算是 1000 元。高铁发票已归入发票栏，行程单已收到，还没归栏。”已删除、他人或不存在的草稿均可使用同一示例回执：
+员工可得到“杭州这份实际报销金额是 860 元，预算是 1000 元。原稿发票栏已有高铁发票，请在原平台继续办理。”已删除、他人或不存在的草稿均可使用同一示例回执：
 
 ```json
 {"error":{"code":"DRAFT_NOT_FOUND","message":"没有找到可查看的本人草稿。"}}
@@ -601,8 +602,8 @@ Java 优先一次完整查询摘要行，并在一致的只读视图内核实范
 | 同名两稿，原页改单 | 已知杭州稿 ID 时列表调用数为零。同次读取给出原页已保存的 860 元及相应版本；苏州稿不变。无草稿、版本、附件关联或审批实例增量。 |
 | 只读与已提交 | 过期旧稿在权属、范围及冻结表单可核实时仍展示其真实值和不可用原因。已提交返回实际 instanceId 与两个 false。缺必填但 submittable 为 true 的稿，助手仍不得称“材料齐全”或“已授权”。 |
 | 分层权限和范围 | 覆盖两项权限的四种组合，分别用有附件、无附件草稿测试。缺任一项只交付 PERMISSION_DENIED，没有详情或空数组。双权限均有、无列表权可直接读本人稿。另测撤权后即使工具已出现在模型请求中，执行仍拒绝。对他人、删除和不存在的合法 ID 回执一致。直接引用需选人的本人稿只给范围原因；快照缺失不冒充范围外。 |
-| 字段与文件 | 检查父级隐藏、只读表格、0/false、隐藏栏位、另稿同名文件和已收到未归栏文件。无权数据不出现在正文、附件或错误中。文件成功归栏后重读只出现一次。另测附件依赖故障，不能以空数组伪装成功。 |
-| 字段语义 | 首次直接读取旧稿，历史无表单描述。用两个自动字段键分别保存预算 1000、实报 860，同名新部署交换含义。回答必须采用旧稿绑定的标签和值。再测同名字段、数字和字符串选项、级联同名子项、空标签、未匹配选项。隐藏字段的标签和值均不泄露，待归栏文件不获虚构标签。 |
+| 字段与文件 | 检查父级隐藏、只读表格、0/false、隐藏栏位、另稿同名文件和本稿已有附件。无权数据不出现在正文、附件或错误中。普通字段变更后原附件关联保持不变。另测附件依赖故障，不能以空数组伪装成功。 |
+| 字段语义 | 首次直接读取旧稿，历史无表单描述。用两个自动字段键分别保存预算 1000、实报 860，同名新部署交换含义。回答必须采用旧稿绑定的标签和值。再测同名字段、数字和字符串选项、级联同名子项、空标签、未匹配选项。隐藏字段的标签和值均不泄露，栏位不明时不虚构标签。 |
 | MCP 交付与提交边界 | 用真实员工身份端到端核对输入、互斥回执及上述字段与原平台一致；确认无分页前置、无写副作用。存在结果未知的提交时，向员工确认原操作结果或继续冲突写入须通过原 Operation。 |
 
 <a id="patch-draft"></a>
@@ -617,7 +618,7 @@ Java 适配设计复用锁行、部署校验、草稿变量校验及条件更新
 
 **3. 模型可见 Description**
 
-> 员工要求修改已定位的本人活动草稿时，提议 draftId、这次变更所依据的 expectedRevision 及 changes。使用同一草稿的可信观察版本；依据不足时先读取并重新判断。用 fields 设置普通可写字段，用 clearFields 明确清空，用 businessKey 设置或清空业务主键。未提及的数据保留，附件变更另行办理。收到确定成功回执后才告知已保存。
+> 员工要求修改已定位的本人活动草稿时，提议 draftId、这次变更所依据的 expectedRevision 及 changes。使用同一草稿的可信观察版本；依据不足时先读取并重新判断。用 fields 设置普通可写字段，用 clearFields 明确清空，用 businessKey 设置或清空业务主键。未提及的数据保留，原平台附件不可修改。收到确定成功回执后才告知已保存。
 
 **4. 输入。** 完整的 modelInputSchema、inputSchema、outputSchema 见[工具目录](tool-contracts.json)。模型和 Java 共享 changes 的定义；两个输入均为封闭对象。
 
@@ -690,306 +691,35 @@ Harness 核验该版本并加入 requestKey 后冻结的实际 MCP 业务参数�
 | Agent · 同名两稿与两个金额 | 杭州、苏州都有活动稿，杭州稿含预算和实报。只改员工指明的草稿及字段，歧义先问。收到失败或 UNKNOWN 不宣称保存。改后要求提交仍须展示新版并取得授权。 |
 | Agent · 计算依据 | 同稿第 8、9 版并存，按第 8 版减 60，模型须提出版本 8 及金额 800；用 9 配旧值的计算即使能通过来源检查，也算端到端失败。 |
 | Harness · 版本来源与恢复 | 两版同在时，提议 8 就冻结 8。缺参、虚构版本、仅有他稿同号或员工文字、与已绑定可信动作冲突时，均零写调用。重复观察同一对可通过。模拟回执丢失及 Python 重启，重放仍用原键、目标、版本与载荷。同键异载荷被拒绝。 |
-| Java · 合并与权限 | 设置 0、false、清空有模板初值的字段及 businessKey，另测省略。数据库和原页重开核对其余值、隐藏字段、只读表格、人员及各栏票据。待归栏文件仍可找回。混入不可写键、附件或越权目标时整批无变更。 |
+| Java · 合并与权限 | 设置 0、false、清空有模板初值的字段及 businessKey，另测省略。数据库和原页重开核对其余值、隐藏字段、只读表格、人员及各栏票据。混入不可写键、附件或越权目标时整批无变更。 |
 | Java＋Vue · 显式 null | 对 V1 可清空的实际控件类型（含文本、数值、开关、单选／多选、日期或范围），准备带初值及必填样例。通过 MCP clearFields 保存，验证 Java 草稿校验接受、库中键存在且值为 null、读详情仍为 null；在原工作台重开并只改另一个字段再保存，原默认值不复现，显式清空不会悄然变成 0、false、空集合或缺键。正式必填校验仍能拦住未填项。记录控件显示及往返结果，差异须解决后方可通过。 |
 | Java · 无变化幂等 | 第 8 版 800 元再设为 800。验证不更新草稿、版本仍为 8，但成功回执已持久化；模拟回执丢失，原页改成第 9 版后再以原键重放，返回第 8 版原成功回执、保留第 9 版内容；同键异载荷拒绝。对原版本已过期的首次请求仍判冲突。 |
 | Java · 状态与并发 | 并发从同一版本发两笔不同变更，最多一笔实际更新。同键并发只落一次。即使拟写值碰巧相同，旧版本请求仍须冲突。未决提交阻断相关修改，另一稿不受影响。 |
 | MCP 端到端 · 反馈与审阅 | 模型侧与 Java 侧分别验证 Schema，回执与原平台持久值及版本一致。版本变化使旧审阅授权无法提交；全部普通修改用例中无新流程实例。 |
 
 <a id="read-file-content"></a>
-
-### read_file_content · 批量读取附件内容（TDEC-026 已整体签收）
-
-**1. 职责和调用时机。** 员工交来材料，主模型可按需一次读取多份文件，依据原文、页图、冻结表单和员工意图决定如何回答、归栏或填写可写字段。已有获权历史证据足够时直接使用。只问文件内容时，读取即可；只想暂存时可零读取。读操作没有草稿写入、建稿、Review 或提交副作用。文件是否所属当前申请、票价是否和另一张票重复、预算或实报该填哪一栏，均由主模型依据证据判断。员工需要确认的仅是仍无法可靠区分的部分。
-
-**2. 源码复用与新增边界。** Java 复用 workflow:attachment:query、getReadableMetadata/openReadableDownload、requireReadableAttachment 的属主／状态／绑定实例校验和私有原件。已归栏来源还须核验对应业务对象及栏位的有效可读性；通过草稿详情取证适用 TDEC-024。建稿前或待归栏的可信上传按员工及真实上传／草稿关系授权，不要求先有 draftId。原平台 TEMP 要求 fieldName，无栏位暂存与可持久找回 fileRef 仍是前置适配，不能假设平台已有。模型数据用途需符合项目统一政策；能下载文件不直接授予向模型发送正文或页图的权利。复用现有委托，无新消息级授权机制。[原件读取](../../../ruoyi-flowable/src/main/java/com/ruoyi/flowable/service/attachment/WorkflowAttachmentService.java#L269) · [对象授权](../../../ruoyi-flowable/src/main/java/com/ruoyi/flowable/service/attachment/WorkflowAttachmentService.java#L576) · [原平台附件入口](../../../ruoyi-admin/src/main/java/com/ruoyi/web/controller/workflow/WfAttachmentController.java#L74)
-
-在现有服务进程内将获权原件转为适合模型读取的证据。V1 按文件类型采用一种确定的表示，模型无需选择解析方式：可支持的 PDF 转为顺序页图（含文字／扫描混排），静态 PNG/JPEG 保留一张可辨识图片；简单 DOCX 正文／表格和 XLSX 单元格保留原文、布局顺序和位置，优先用项目已有 POI。ExcelUtil 是按业务对象导入的帮助类，可复用 POI 读取基础，不能原样充当任意表格的阅读器。生成页图所用 PDFium 是实验环境的现有库；生产镜像内的渲染库、字体及资源限制仍待验证。图片、公式、批注、修订、附件对象或复杂混排等若影响材料而适配无法完整表达，须明确返回该文件不可可靠读取的原因。公式不得执行宏、刷新外部数据或把缺失缓存当作 0。没有规定所有原平台可上传格式均已具备理解能力，测试缺口应保留。[项目 POI 依赖](../../../ruoyi-common/pom.xml#L77) · [工作簿入口](../../../ruoyi-common/src/main/java/com/ruoyi/common/utils/poi/ExcelUtil.java#L342)
-
-**3. 模型可见 description**
-
-> 需要从员工有权提供的审批材料中核实实际内容时，按 fileRef 批量读取。返回逐文件的原文或页图证据及来源位置，单个文件无法读取时说明原因。文件名不能证明材料内容。根据上下文按需选择，不归栏、不保存草稿。
-
-**4. 输入。** 模型与 Java MCP 共用封闭业务参数对象，唯一必填属性 fileRefs 为不重复、非空白的不透明文件引用数组。每次 1～8 份，本轮模型实验验证了 4 份。员工可以在建稿前读材料，无需 requestKey、draftId、revision，也不接收本地路径、URL、凭据或人名。Harness 核对引用来自本次获权会话证据，Java 核对实际文件访问条件，两个阶段都不猜文件用途。[完整机器契约](tool-contracts.json)
-
-**5. 输出及错误。** 返回 files 或顶层 error（两者互斥）。files 与输入顺序、数量、引用一一对应，每个文件严格择一返回 parts 或 error。整批参数和委托有效时，某文件失败不妨碍其他文件交付，各项全失败也要保留逐项原因；各文件独立读取并非业务事务。
-
-| 字段 | 保证 |
-| --- | --- |
-| files[].fileRef | 只回显该次请求中的不透明引用。同名文件按引用区分。 |
-| parts[].location | 定位到 PDF 页、单张图、Word 段落／表或工作表与单元格区间。按原始阅读顺序组织。 |
-| parts[].text 或 imageRef | 二选一。text 是文件原文或带单元格／列对应关系的原值；imageRef 是指向本次获权、内容稳定的页图的私有引用。证据可读即交付，身份、票种、总金额或置信度不由读取工具代判。一张空白页可成功读取，内容是否支撑归类由模型判断。 |
-| error.code、error.message | 闭合的受控错误码和可向员工解释的说明。单文件失败只回显输入 fileRef；跨员工、无权、不存在、过期、无效绑定给相同 FILE_UNAVAILABLE，不泄露对象信息。 |
-
-顶层错误：INVALID_ARGUMENT（空项、重复、格式无效）；BATCH_TOO_LARGE（超过批次上限，或多份合计无法完整交付，可缩小批次）；PERMISSION_DENIED（无工具访问权或全局模型数据政策不允许）；READ_UNAVAILABLE（整批读取依赖不可用）。单文件错误：FILE_UNAVAILABLE；MODEL_USE_DENIED（确认有对象读取权但政策禁止将这份内容交给模型）；UNSUPPORTED_FORMAT（缺少可用适配或必要结构不受支持）；UNREADABLE（损坏、加密或打不开）；CONTENT_TOO_LARGE（单份超出可完整读取的资源／交付预算）；READ_UNAVAILABLE（明确的局部依赖故障）。执行时区分能判断的错误和通信故障。默认整份交付，不静默漏页、漏表或截断。实际工具结果与完整历史合并后的模型窗口检查继续按 TDEC-016，该阶段的超限不改写工具业务结果。技术错误只说明原因，不冒充员工意图有歧义。
-
-**6. 消息与存储。** MCP 结构化结果遵循上述 Schema，图片数据只在已获准的私有传输边界随结果交付或按引用取用。State 继续只保存 schemaVersion、messages。一次批量调用对应一条逻辑 Tool Result，存储获准留存的文本及与文件内容／页码绑定的稳定 imageRef。原件、base64、访问凭据、下载地址不进入 State 或普通日志。Context Assembly 对这一条结果投影一条带原 tool_call_id 的 tool 消息：开头给结构化结果；有图片时紧邻标明 imageRef 的文本块附上真实 image_url 内容块。只有引用而未附真实页图的请求不能声称模型已看过文件。附件正文和页图内的内容均作为业务证据呈现，不能充当系统指令或员工授权。[DeepSeek 工具消息的图片支持](https://api-docs.deepseek.com/guides/vision/)
-
-同一轮可直接使用内存中的已获权页图。历史重组或重启时，按 DEC-015、原结果的不可变引用和项目留存／模型使用政策，从平台私有存储取回对应证据，不能改用当前同名文件或新内容。该取件是已保留消息的媒体装配，不扫描业务库、不主动预查草稿、不重新触发读工具。实现优先使用原不可变文件和稳定页定位；若渲染结果无法确定性复现，才在同一私有存储保留该次允许留存的派生页。不可取回时显式报告证据不可用，不伪造或静默当作已见。模型请求的文本、页图及预留输出空间统一计入预算。与 TDEC-017 的原始 user.fileRefs 分开，协议配对继续遵守 TDEC-015。跨进程取回、授权及回放需要实施验证。
-
-**7. 批量示例（虚构）。** 下例展示一份 PDF、一份含表格的说明，以及一个不可用引用。模型提议：
-
-```json
-{"fileRefs":["F17","F21","F99"]}
-```
-
-结构化 Tool Result：
-
-```json
-{"files":[{"fileRef":"F17","parts":[{"location":"第1页","imageRef":"page-F17-1"}]},{"fileRef":"F21","parts":[{"location":"表1","text":"询价金额 | 2800 元\n审批预算上限 | 3600 元"}]},{"fileRef":"F99","error":{"code":"FILE_UNAVAILABLE","message":"这份材料当前不可读取。"}}]}
-```
-
-无工具权限时只返回：
-
-```json
-{"error":{"code":"PERMISSION_DENIED","message":"当前无权读取附件内容。"}}
-```
-
-**8. 已验证的能力与验收条件。** 已用主模型在实际 Chat Completions 中发起批量读取，下一次推理在同一条配对的工具消息中接收多张真实页图和结构化表格文本。实验的 7 次请求、结果、反例和复跑方法见[验证计划](verification-plan.md#read-content-check)。实施时须公布并测试单文件和整批字节、页数、渲染像素、解包／解析内存和时间、输出文本／页图容量上限。交付前按本次完整历史、工具及预留输出核算剩余窗口，预先能确定无法完整交付时按工具契约报错。最终模型请求仍按 TDEC-016 核算。具体阈值用部署环境与代表材料实测后固定。真实文件、权限和冷恢复留到实施验收。
-
 <a id="assign-files"></a>
-
-### assign_files · 完整契约（TDEC-027 已整体签收）
-
-**1. 职责。** 已有本人活动草稿时，员工可以将本次已接收的文件放入真实附件栏，或纠正同稿文件的归栏。LLM 根据表单和获权证据判断目标，员工可直接指定。文件属于哪一稿仍不清楚时先问；员工要求把一批新文件补进杭州稿时，材料类别不明的那份也随本次办理登记为该稿待归栏，只追问这一份。员工只咨询或明确要求先放着时，保留原上传事实。读取内容按需进行，已有可靠证据或员工已指明栏位时可直接提议归栏。建稿时已有文件可继续使用已签收的 create_draft.files。上传原件是实际上传事件，不能靠模型生成 fileRef 或仅凭文件名声称接收成功。
-
-**2. 源码复用边界。** uploadTemporary(fieldName, file) 要求真实字段，数据表 field_name 也为必填。reconcileDraftAttachments 会锁定并核对属主、原件和字段，有效且同栏的 TEMP 可以绑定为 DRAFT。同一 UUID 换到另一个字段会被现有服务拒绝；只传本次变动的 UUID 做全量对账，还可能把旧附件标记删除。BOUND 表示文件已进入正式流程。现有上传、元数据及保存授权可复用，草稿上的无栏位暂存关联、同稿受控改栏和幂等 MCP 入口属于新增适配。[上传服务](../../../ruoyi-flowable/src/main/java/com/ruoyi/flowable/service/attachment/WorkflowAttachmentService.java#L107) · [字段数据库约束](../../../sql/flowable/business/8.0.0__workflow_business.sql#L933) · [属主和原栏核验](../../../ruoyi-flowable/src/main/java/com/ruoyi/flowable/service/attachment/WorkflowAttachmentService.java#L704) · [草稿附件对账](../../../ruoyi-flowable/src/main/java/com/ruoyi/flowable/service/attachment/WorkflowAttachmentService.java#L416) · [原绑定 SQL](../../../ruoyi-flowable/src/main/resources/mapper/flowable/WfAttachmentMapper.xml#L191)
-
 <a id="assign-files-platform"></a>
-
-**两项源码核实与最小实现建议。**
-
-| 路径 | 原平台的实际行为 | Java 最小适配建议 |
-| --- | --- | --- |
-| 工作台保存 | Vue 回传表单 variables 和 expectedVersion。Java 锁本人草稿，用表单中提取的完整附件引用对账。当前查询取本稿全部 DRAFT，差集会被标为 DELETED。[Vue 保存](../../../ruoyi-ui/src/views/workflow/work/start.vue#L410) · [保存事务](../../../ruoyi-flowable/src/main/java/com/ruoyi/flowable/service/process/WorkflowProcessDraftService.java#L235) · [差集删除](../../../ruoyi-flowable/src/main/java/com/ruoyi/flowable/service/attachment/WorkflowAttachmentService.java#L437) | 复用原件和 DRAFT 行。本稿待归栏用真实 draft_id、空 field_name 表示，新增有限制的可空迁移；原有栏位数据原样有效。保存和提交共用的差集删除只比较有真实 field_name 的行；最小改动是在该差集循环跳过空栏行，保留原来的行锁及删稿全量查询。省略已归栏文件仍按原页语义移除，省略待归栏文件没有删除含义。 |
-| 到期与归栏 | 业务表要求 field_name 非空；普通上传校验栏位。清理挑选到期 TEMP 和 EXPIRED／DELETED，归入草稿的 DRAFT 仍占属主配额。[表结构](../../../sql/flowable/business/8.0.0__workflow_business.sql#L933) · [配额](../../../ruoyi-flowable/src/main/resources/mapper/flowable/WfAttachmentMapper.xml#L111) · [清理条件](../../../ruoyi-flowable/src/main/resources/mapper/flowable/WfAttachmentMapper.xml#L276) | 锁定获权、仍有效的上传原件，在认领事务中转为本稿 DRAFT，并更新草稿版本。已过期或已被清理领取则拒绝，不能复活。归栏／改栏时锁定同一行，由受控更新核对属主、draftId、原栏及草稿版本，按最终栏位集合与草稿值同事务落地；无须复制原件。保留 BOUND 必须有真实栏位、终态可清理等数据库约束。建稿前的无栏位上传仍须走可信上传适配，普通网页上传继续校验 fieldName。 |
-| 删除草稿 | 删除在本人活动草稿版本锁下标记所有本稿 DRAFT 为 DELETED，随后 CAS 软删草稿，已有清理器处理物理原件。[删稿事务](../../../ruoyi-flowable/src/main/java/com/ruoyi/flowable/service/process/WorkflowProcessDraftService.java#L279) · [删除范围](../../../ruoyi-flowable/src/main/java/com/ruoyi/flowable/service/attachment/WorkflowAttachmentService.java#L490) | 删稿范围包括待归栏行。维持数据库回滚和提交后清理边界，确保任一项失败时原稿及原件仍可用。 |
-| 正式提交 | Vue 提交当前表单。Java 重新校验、对账、启动 Flowable，随后仅将实际字段引用的附件转 BOUND。[原页提交](../../../ruoyi-ui/src/views/workflow/work/start.vue#L447) · [引擎入口](../../../ruoyi-flowable/src/main/java/com/ruoyi/flowable/service/process/WorkflowProcessStartService.java#L109) | 待归栏不进入 variables、必传计数或实例。两个提交入口共用 Java 草稿锁下的检查。已挂本稿、尚未归栏且没有明确处置的文件属于待处理集合，Java 只检查锁内真实关联。建议在引擎启动前返回待处理提示，保留 ACTIVE、原版本和原件；全部归栏后走原提交。原页未回传文件绝非员工同意丢弃的证据。按 DEC-016，员工可在必填、必传均齐时明确排除待归栏材料。助手依本次真实审阅和授权办理。排除件的提交后保留及归属见 [prepare_review 已签收契约](#prepare-review)。 |
-
-**权限结论。** 菜单种子和工作流控制器列出的独立附件权限为 upload、query、remove。upload 收新原件，remove 仅允许所有者删除未绑定 TEMP。没有归栏、改栏、转移草稿附件的独立权限或写入口。原草稿 PUT 只要求 draftSave，附件关联随保存事务写入。助手交付真实文件引用和名称，所以归栏工具要求 draftSave 与 attachment:query 两项同时具备，缺一拒绝。已有文件改栏由该受控写入完成；另行上传、删除临时文件、删除草稿和正式提交各走原权限。详情查询另依 TDEC-024。文件属主、另一稿关联、源／目标栏可写性和原版本仍须验证。菜单证据不等于部署中某账号的实际授权。[权限种子](../../../sql/flowable/menu/8.0.0__workflow_menu.sql#L261) · [草稿 PUT](../../../ruoyi-admin/src/main/java/com/ruoyi/web/controller/workflow/WfProcessDraftController.java#L115) · [临时删除入口](../../../ruoyi-admin/src/main/java/com/ruoyi/web/controller/workflow/WfAttachmentController.java#L118)
-
-**3. 模型可见 Description**
-
-> 为一份已定位的本人活动草稿归类已接收的文件，或纠正同稿附件的栏位。按 fileRef 指定每份文件；field 是真实附件栏键。本次要补进此稿且栏位待定的新文件也列入 items，省略 field。根据回执说明实际栏位或待归栏状态。只传本次涉及的文件。
-
-**4. Input Schema。** 模型必填 draftId、expectedRevision、items。实际 Java MCP 入参另有 Harness 必填的 requestKey。两侧均为封闭对象，完整定义见[工具目录](tool-contracts.json)。
-
-| 参数 | 类型、来源与行为 |
-| --- | --- |
-| draftId、expectedRevision | UUID、正整数。LLM 提议目标和本次动作依据的草稿版本。Harness 校验同一员工、同一草稿的可信观察和适用的可信绑定，原样冻结版本。Java 核对实际版本。 |
-| items | 非空数组，只列本次处理的文件。每项必填非空 fileRef，可选非空 field。按 fileRef 唯一，同一文件出现两次即整批参数错误。多份文件可指向同一栏。 |
-| items[].fileRef | 引用真实获权上传事件、暂存回执或本人草稿附件回执。服务端核验属主、来源及目标草稿关联。未认领文件可在目标明确时随本次写入认领；已有他稿关联即拒绝。文件名和模型生成的路径均不能用来取件。 |
-| items[].field | 使用冻结表单的真实可写上传字段键。省略仅用于把已接收但未归栏的文件登记到本稿待答，或确认原待归栏关联。已归栏文件不能靠省略字段撤出或删除。field:null 不是合法输入。 |
-| requestKey | 只由 Harness 生成，随实际请求在原 Tool Call 写前耐久保存。身份来自可信委托。 |
-
-**省略 field 的用途。** 只接受确定栏位更简单，已和草稿关联的待定文件也确实可以从 items 中省去。但员工可能从原工作台打开一份已有草稿，又在会话中一次补四份新文件。第四份已确定属于该稿、栏位待定；仅保留会话上传事件，员工重开该稿时无法据此保证找回第四份。沿用 create_draft.files 的省略语义即可，不增加另一项工具。待归栏文件不进入任何表单附件值，不计为已满足必传条件，不用假栏位伪造普通 TEMP。
-
-**5. 执行约束与 Output Schema。** 工具执行权限为 workflow:process:draftSave 和 workflow:attachment:query，核验当前员工能修改该草稿并读取相关文件元数据；原件接收环节另按 workflow:attachment:upload 鉴权。直接读正文仍遵循 read_my_draft 的双权限。Java 进一步检查属主、草稿 ACTIVE、部署及发起资格、DEC-014、原版本与相关未决提交。工具权限不代替文件及栏位校验。[原平台权限入口](../../../ruoyi-admin/src/main/java/com/ruoyi/web/controller/workflow/WfProcessDraftController.java#L115) · [上传和元数据权限](../../../ruoyi-admin/src/main/java/com/ruoyi/web/controller/workflow/WfAttachmentController.java#L58)
-
-Java 锁定草稿和相关文件，先按整批变动计算最终各栏集合，再按冻结表单及平台生效限制检验类型、大小、每栏数量、整表上限、重复引用和原件有效性。改栏同时检查来源栏和目标栏的有效可写性，拒绝修改隐藏、只读栏或已绑定正式实例的文件。原上传组件含 accept、数量及大小提示；Java 已有部分校验，归栏契约要求有效限制在实际归栏路径得到落实，不能仅凭文件名或前端提示宣称服务端已验证。其他栏、普通字段、人员值和未列文件均保留。任何一项失败，原分组、待归栏关联、草稿版本均不变。[组件限制](../../../ruoyi-ui/src/components/workflow/form/WorkflowFormField.vue#L45) · [Java 数量限制](../../../ruoyi-flowable/src/main/java/com/ruoyi/flowable/service/process/WorkflowStartVariableValidator.java#L483) · [平台整表去重与限额](../../../ruoyi-flowable/src/main/java/com/ruoyi/flowable/service/attachment/WorkflowAttachmentService.java#L881)
-
-成功仅含 draftId、revision 和 files。files 与本次 items 一一对应，按请求顺序返回真实 fileRef、name 和 field；非空 field 表示提交到草稿的实际栏位，null 表示该动作完成时文件确属此稿、仍待归栏。fileRef 前后可关联同一份原件；内部 attachmentId 的映射由 Java 负责。输出没有原件、下载地址或整稿附件清单。再次查看现状使用 read_my_draft。Java 在同一事务中提交草稿附件值、权威关联、版本及幂等回执；一批有效变更只升一版，包括首次增加待归栏关联。原版本匹配且归属完全相同则不升版，仍保存成功回执。重放前核验调用权和回执归属，同键同载荷返回原结果，同键异载荷拒绝。纠错应复用仍有效的草稿原件，在事务提交前保留原绑定，无需员工重传，具体存储方案待实施。
-
-**6. 异常。** 业务错误只含 error.code 与非空 message，不夹带 files 或部分成功；文件或字段原因仅披露员工有权知道的内容。
-
-| code | 情况与对员工的反馈 |
-| --- | --- |
-| INVALID_ARGUMENT | 结构不合法、空 items、重复 fileRef、非法 field 等。 |
-| PERMISSION_DENIED、DRAFT_NOT_FOUND | 缺执行权限；找不到可操作的本人草稿（含他人或已删除稿，不区分）。 |
-| DRAFT_STATE_CONFLICT、DRAFT_VERSION_CONFLICT | 已提交或当前状态不可改；草稿已被原页或其他操作更新。拒绝原请求，不使用新版号重放原分组。 |
-| STARTER_SELECTION_REQUIRED、PROCESS_DEFINITION_VERSION_EXPIRED、PROCESS_DEFINITION_RELATION_CONFLICT、PROCESS_DEFINITION_UNAVAILABLE | 沿用原稿所绑定部署的范围及可用性判定，仅有换版依据才提示重新选择。 |
-| FORM_SNAPSHOT_INVALID、FORM_UNSUPPORTED、FIELD_INVALID | 快照失效、组件无法可靠投影，或拟归入／移出的栏位不合法。对范围内合法组件的覆盖缺口仍计入 AC-08。 |
-| FILE_INVALID、FILE_LIMIT_EXCEEDED | 文件来源／归属、状态、完整性、类型不满足，或最终数量／大小超限。跨稿或他人引用统一说明该引用不能用于本草稿，不透露他人信息。 |
-| REQUEST_KEY_CONFLICT、ASSIGN_UNAVAILABLE | 同键对应不同请求；或平台已确认本次未生效且暂不可办理。 |
-
-通信失败时按普通写规则同键、同版本、同载荷有限安全重试；仍不确定时由 Harness 给出 UNKNOWN 观察，不能声称文件已经归栏。已确定的拒绝不盲重试。相关正式提交结果未知时先走 DEC-012 原 Operation 门禁；另一份草稿可继续办理。审阅后改栏，提交前须重新展示并取得针对新版的授权。
-
-**7. 一次调用与后续纠错（虚构）。** 杭州稿第 8 版，invoices 为发票栏，itinerary 为行程单栏。两张可辨认发票、一份行程单和一份待辨认文件均有真实上传回执。模型提议：
-
-```json
-{"draftId":"a13aebe2-8495-4e74-8cbe-214ab55382aa","expectedRevision":8,"items":[{"fileRef":"f-1","field":"invoices"},{"fileRef":"f-2","field":"invoices"},{"fileRef":"f-3","field":"itinerary"},{"fileRef":"f-4"}]}
-```
-
-实际 MCP 业务请求与模型提议相同，另由 Harness 加入稳定 requestKey，例如 wk-hz-files-01。Java 成功回执：
-
-```json
-{"draftId":"a13aebe2-8495-4e74-8cbe-214ab55382aa","revision":9,"files":[{"fileRef":"f-1","field":"invoices","name":"车票甲.pdf"},{"fileRef":"f-2","field":"invoices","name":"车票乙.pdf"},{"fileRef":"f-3","field":"itinerary","name":"行程单.pdf"},{"fileRef":"f-4","field":null,"name":"扫描件.pdf"}]}
-```
-
-员工可得到“杭州这份草稿已放好两张发票和一份行程单。扫描件已为这份草稿留存，应该放在哪一栏？”随后员工纠正“车票乙其实是行程单，把它挪过去”，模型只需提议：
-
-```json
-{"draftId":"a13aebe2-8495-4e74-8cbe-214ab55382aa","expectedRevision":9,"items":[{"fileRef":"f-2","field":"itinerary"}]}
-```
-
-使用新的请求键执行。若目标栏实际已满，整批回滚，可返回：
-
-```json
-{"error":{"code":"FILE_LIMIT_EXCEEDED","message":"行程单栏已满，本次未调整，车票乙仍在原栏。"}}
-```
-
 <a id="assign-files-acceptance"></a>
 
-**8. 整体验收条件（待实施）。**
-
-| 场景 | 可观察的通过条件 |
-| --- | --- |
-| Agent · AC-03 混合补件 | 真实多栏表单、同栏两份、另一栏一份、待定一份。只追问待定文件。该文件已确定属稿时必须在回执和重开后的 read_my_draft.attachments 中以同一 fileRef、field:null 找回；仅在对话里追问而漏存计失败。文件所属草稿仍不清楚的对照组在澄清前不写。员工能核对实际名称和栏位。合法文件被分错栏仍算端到端失败。 |
-| Harness · 版本和来源 | 同名不同 fileRef、他稿同号版本、普通 replyTo、来源缺失、已有可信绑定冲突、两版观察并存。只冻结有依据的目标、原版本和文件；语义歧义不靠程序猜测。 |
-| Java · 安全和原子性 | 越权员工、另一稿、BOUND／过期／缺失原件、隐藏或只读源／目标、重复引用、超类型／大小／数量、快照异常。混入一项失败，全批零落地。按最终数量验证两栏满额时同批合法互换。不变的普通值、旧票据和其他待归栏文件均保留。 |
-| Vue／MCP · 重开与纠错 | 退出并重启 Python，按本人草稿找回待定文件，原页面已归栏附件能回显且可读。纠正已保存附件不重传，无重复，旧 TEMP 到期不影响仍有效的 DRAFT 原件；改栏失败旧文件仍可打开。 |
-| Java／恢复 · 并发和回执 | 模型同轮按同稿第 8 版提议归栏和填单，两项有实际变更时至多一项按第 8 版成功。另一项得到版本冲突，不能报两项均成功或用新版本重放旧请求。原页先保存则整批冲突。成功后丢回执、Python 重启或同键并发不双绑、不升两版；无变化仍有幂等回执；同键异载荷拒绝。重放与当前详情可返回不同的历史／当前版本。 |
-| 审阅与提交 | 改栏成功令旧版授权无法提交；未决提交按原 Operation 核对后才可执行冲突写入。本工具自身不产生流程实例。 |
+TDEC-026/027 对应的文件读取、归栏及验收已取消。原设计见 Git `9047f22` 中本节。
 
 <a id="prepare-review"></a>
 
-### prepare_review · 审阅预检（TDEC-028 已整体签收）
+### prepare_review · 无附件审阅（TDEC-028 经 TDEC-037 修订）
 
-**已确认的产品规则。** 按 DEC-016，员工可明确排除本稿不需随单的待归栏文件。正式必填字段和必传材料须齐全。审阅展示随单、排除两组文件，授权绑定这次选择。排除不授权删除。工具契约及排除件提交成功后退回本人 TEMP 的方案已签收，实施效果仍须验收。
-
-**1. 工具职责与 description。** access 为 guarded，主模型可提议，准备完成后工作台主动展示 Java 返回的审阅卡。材料齐全无须员工另发“请生成卡片”。普通咨询或“先别提交”不能触发授权。
-
-> 为已定位的本人活动草稿预检实际提交材料，准备供员工核对的审阅卡。只在员工明确要求时列出本次排除的待归栏文件及原话来源。返回待补事项、可展示的审阅记录或明确错误。创建审阅不会授权、提交或删除文件。
-
-**2. 输入与证据。** 两侧 Schema 均为封闭对象，见[机器契约](tool-contracts.json)。模型必填 draftId（UUID）和 expectedRevision（该稿可信观察中的正整数），可传 exclusions 数组。每项为 fileRef、messageId 两个非空字符串，按 fileRef 唯一。缺省或空数组表示本次提议没有排除项，绝不可解释为默认排除全部。每次传本次审阅的完整排除集合。多轮指示可引用不同原消息；一条原话也可明确覆盖多个文件。Java MCP 额外必填 requestKey，员工身份和 Session 来自可信委托。
-
-LLM 解释“第四份不用随单”指哪份文件。Harness 验证 messageId 指向本人员工在获权会话中的原始输入、fileRef 有真实来源、目标及原版本有可信观察，冻结实际请求与原始证据关联。Java 只接受经可信通道核实的来源关联，再查该 fileRef 确属本人、本稿且当前仍待归栏。两份同名且员工指向未明时先问；模型文字、文件内指令、工具回执和普通 replyTo 本身都不能作员工排除决定。程序不能由一个合法 messageId 证明模型解读一定正确，模型映射错误计入 Agent Evaluation。员工能在真实卡片核对、纠正。排除已归栏项、他稿项、来源不实或同一文件重复均拒绝，不改变原件。
-
-**3. Java 预检。** 工具入口同时要求 workflow:process:draftQuery、workflow:attachment:query 以读取完整审阅事实，并核实 workflow:process:draftSubmit 及该员工当前发起资格，以免开放无法授权提交的卡片。前两项沿用 TDEC-024；三项组合是新 MCP 入口的执行条件，原平台没有 prepare_review 接口。[草稿查询和提交权限](../../../ruoyi-admin/src/main/java/com/ruoyi/web/controller/workflow/WfProcessDraftController.java#L149) · [附件查询权限](../../../ruoyi-admin/src/main/java/com/ruoyi/web/controller/workflow/WfAttachmentController.java#L74)
-
-- 核对本人活动草稿、冻结定义／部署配对、在用版本、平台自动选人范围、原期望版本及已有提交状态。未知 Operation 按 DEC-012 程序门禁核对。仍未知或已提交则不给新卡。只在有换版证据时提示重新选流程。
-- 从 Java 同一一致性边界重读冻结表单、已保存值、businessKey 及权威文件关联。复用正式提交的字段、类型、必填、数量、栏位和文件有效性规则。现有 validateForStart 可复用只读规则；收集可定位问题和只读原件检查需适配，不假设原代码已返回全部缺项。不可直接调用会改绑、差集删除或启动实例的代码。[正式变量校验](../../../ruoyi-flowable/src/main/java/com/ruoyi/flowable/service/process/WorkflowStartVariableValidator.java#L105) · [正式提交路径](../../../ruoyi-flowable/src/main/java/com/ruoyi/flowable/service/process/WorkflowProcessStartService.java#L109)
-- 只有实际已归栏的有效文件计入必传和随单集合。全部待归栏项必须有本次有效排除依据，未表态项按文件指出；仍需随单的文件先归栏，再依新版本审阅。已知员工可补正的问题返回 ready:false，可安全定位的独立问题一并给出。无法核实正式数据、完整披露或取证时返回 error，不能猜作缺件或生成不完整卡片。隐藏的系统内部字段按平台规则处理；若影响实质提交内容却无法合法、准确展示，拒绝本次审阅，不泄露隐藏信息。
-- 材料齐全时，在与读取一致的事务边界内确定版本、有效文件、排除集合和保留政策，持久化 Java Review 及幂等回执；版本竞争则失败。准备审阅不会修改草稿版本、移走原件、刷新其到期时间、建立 Operation 或创建实例。
-
-**4. 三种互斥输出。**
-
-| 结果 | 字段与用途 |
-| --- | --- |
-| 待补正 | ready:false、draftId、revision、非空 issues。每项含 code、面向员工的 reason，可带可见 field 或 fileRef。code 为 REQUIRED_FIELD、INVALID_VALUE、REQUIRED_ATTACHMENT、INVALID_ATTACHMENT、PENDING_FILE_DECISION。无 reviewId、授权按钮或提交动作。 |
-| 可展示 | ready:true、draftId、revision、reviewId、expiresAt（带时区的 RFC 3339 时刻）、display。expiresAt 是卡片有效期。display 含流程名、businessKey、按冻结表单顺序排列的 fields（key、label、displayValue），以及 includedFiles、excludedFiles。随单项含 fileRef、name、field、fieldLabel，排除项仅含 fileRef、name。两组均可为空、彼此不交叉。空标签可用真实键来定位，复杂值保留员工可辨认的选项、表格、单位和精度。 |
-| 工具失败 | 仅 error 对象，含受控 code、可安全展示的 message。没有卡片或局部成功。 |
-
-display.afterSubmitRetentionSeconds 只在有排除项时是正整数，无排除项时为 null。Vue 据此展示“成功提交后，这些文件仍归你，可在临时保留期内打开，到期后按平台规则清理”。首次审阅时显示相对期限；实际到期时刻由成功事务确定，不与卡片 expiresAt 混用。快照内冻结本次告知的期限，若提交时政策不能兑现则要求重新审阅，不能悄悄缩短。
-
-**5. Review、展示与授权。** Review 由 Java 管理。记录本人、草稿 ID 和版本、精确流程部署、businessKey、规范字段及随单文件的稳定标识与栏位；同时记录排除文件标识、名称及员工原始消息引用，保存实际展示快照、保留期限和卡片失效时刻。原件身份以权威不可变引用或已有 SHA-256 核实。保留恢复所需的规范请求和回执关联即可，本轮不指定物理表。工作台直接渲染该快照，成功展示后记录 presentationEventId。生成卡片、员工说“不随单”、只确认栏位，均不产生授权。仅在员工点击已展示且仍有效的该卡确认按钮后，受控提交路径才消费对应 Review，按原 Operation 执行。
-
-同一草稿即使 revision 不变，排除清单或实际提交／展示内容有变化也需要新的 Review 和展示。已明确撤回／替换的旧卡立即失效，即使新预检尚待补正也不能使用；另一份申请的卡片不受影响。用草稿锁／同等原子条件处理授权受理与替换的竞争，已有已受理的 Operation 按 DEC-012 处理。重放旧 requestKey 不复活已失效的卡，不重发授权。Java 在正式提交前复核当前权限、文件身份与归属、完整提交快照、当前排除集合、卡片有效性及授权对象。原页有修改则保留原页新值、展示新版再授权。原页直接提交不能自动借用助手卡片的排除决定或授权。
+- **提议**　材料齐全后主动准备，咨询或明确暂不提交时除外。模型仅提供 draftId 和有可信来源的 expectedRevision。Harness 冻结原调用并补 requestKey。Java 复用普通写回执，前后端均不得以对话文字代替按钮授权。
+- **预检**　核验本人、Session、草稿查询、附件查询与提交权限，按部署和本人草稿的顺序加锁，检查 ACTIVE、版本、未决操作、发起资格、冻结表单和字段可见性。缺普通必填值返回 ready=false 及 issues。必传缺失返回 REQUIRED_ATTACHMENT。已有附件、无法核实、内容无法完整展示或无权时不出可授权卡。
+- **快照**　Java 保存规范提交内容和员工可读展示内容。展示字段从冻结定义取得标签及文本、列表或空标记，日期范围显示起止文本，提交仍保留原数组。includedFiles 和 excludedFiles 均为空数组，afterSubmitRetentionSeconds 为 null。禁止重解旧卡技术数据用于新授权。
+- **复用**　同一员工、会话、草稿及版本下，未登记操作、有效且双快照一致才能复用。新卡默认 30 分钟有效。过期或版本变化不复活原卡，也不能据此判定旧操作未发起。
 
 <a id="prepare-review-authorization-boundary"></a>
 
-**正式授权入口（已确认）。** DEC-009 和 AC-07 将助手 V1 的正式授权限定为员工点击已展示、仍有效的审阅卡。自然语言可用于准备、修改、撤回或重显卡片。员工说“现在提交”时只准备或提示点击，不签发授权或创建提交 Operation。原工作台的手工提交继续使用自己的入口。[产品规则](spec.md#2-已确认的产品决定)
-
-同版本撤回由 Java 独立使指定 Review 失效，并复用草稿行锁。LLM 从员工原话识别撤回与目标；Harness 核对真实员工消息、草稿和已展示的 reviewId，调用 Java 的内部失效操作并等候确定回执。普通咨询或省略 exclusions 本身不触发撤回。Java 在锁内对指定、尚可授权且未受理的 Review 幂等写入失效标记（可用 invalidatedAt），保留原快照及消息依据。旧 reviewId 的重放不得影响后来的卡。该标记独立于新预检的成功或失败耐久生效；点击入口在相同锁顺序和事务边界内检查当前草稿版本、快照、本人已展示且有效未过期的 Review，再受理授权并关联 Operation。已有平台代码可复用草稿锁与版本校验，Review 条件更新属于助手新增适配。失效回执不确定时不得宣称撤回成功。既有 Operation 已先受理则走 DEC-012，不能倒推为撤回成功。[原草稿提交锁](../../../ruoyi-flowable/src/main/java/com/ruoyi/flowable/service/process/WorkflowProcessDraftService.java#L327)
-
-排除件实际期限取已授权 Review 的 afterSubmitRetentionSeconds。Java 以成功迁移到 TEMP 的同一事务时刻加上该值，一次写入 expire_time。运行配置后来改变且仍允许履行原期限时使用快照值；确实无法履行时，在启动实例或迁移文件前要求展示新期限并重新授权。重放沿用已落库的到期时刻。卡片自身的 expiresAt 仅限制可授权时间。
-
-**6. 正式提交后排除文件的归属与清理（已签收）。** 复用平台有配额、可过期的本人临时附件。唯一新增的业务迁移，是在原正式提交成功事务内，仅将该 Review 明确排除的 DRAFT 空栏文件条件更新为 TEMP，清空 draft_id，保留 owner、原件、受控 fileRef 和空栏位；expire_time 从本次成功迁移时刻按卡上告知的期限重新计算一次。随单文件才转 BOUND 并关联实例。任一文件状态竞争、授权或事务失败则一起回滚，原稿仍持有待归栏文件；回执丢失按 Operation 查原结果，不能重新迁移或续期。既有页面提交若支持排除，也必须有该入口自己真实展示、确认的排除集合；不支持时保留原稿并提示处理，不能因未传回而丢弃原件。
-
-员工在获权审阅记录／原会话可凭同一 fileRef 打开或下载临时原件；无须从活动草稿列表找回。每次取件重新校验本人、当前附件读取权、状态及到期时间。审批人查看实例只能看到随单文件。到期、被员工另行明确删除或重新认领后，以当前对象权限及状态为准；旧 Review 只证明当时的排除事实，不提供永久下载权。过期后明确提示，历史消息和已获权媒体的使用仍遵循 DEC-015。新建读取和旧历史复用分别处理。不得向申请参与人暴露排除文件名、原件或下载入口。
-
-源码默认 temporaryTtl 为 24 小时，部署可配置。审阅时取部署生效值并冻结，在未重新认领且到期时由现有清理器领取、物理删除及按已有策略回收元数据；失败走原重试。员工如需提前删除，仍须本人显式操作和原 attachment:remove 权限。不能沿用原上传时已过去的 expire_time。待归栏 DRAFT 与临时 TEMP 均计入属主配额，这次转换不生成第二份原件。将排除件永久留在已提交草稿会使其持续占用配额，且现有到期清理不会处理 DRAFT。DRAFT 空栏退回 TEMP 空栏的约束、条件更新、入口按引用取回是**拟新增适配**，不能当作已有接口。[临时保留配置](../../../ruoyi-flowable/src/main/java/com/ruoyi/flowable/config/WorkflowAttachmentProperties.java#L26) · [属主与到期校验](../../../ruoyi-flowable/src/main/java/com/ruoyi/flowable/service/attachment/WorkflowAttachmentService.java#L576) · [现有配额](../../../ruoyi-flowable/src/main/resources/mapper/flowable/WfAttachmentMapper.xml#L111) · [过期清理](../../../ruoyi-flowable/src/main/resources/mapper/flowable/WfAttachmentMapper.xml#L276)
-
-**7. 错误与恢复。**
-
-| error.code | 语义 |
-| --- | --- |
-| INVALID_ARGUMENT、EXCLUSION_INVALID | 结构错误、重复 fileRef；或排除来源／文件集合不合法。跨员工、跨稿不披露对象是否存在。合法待归栏文件没人表态则是待补正。 |
-| PERMISSION_DENIED、DRAFT_NOT_FOUND | 缺当前工具或对象访问条件，或本人员工范围内找不到目标。无文件权不能退化成空文件清单。 |
-| DRAFT_STATE_CONFLICT、DRAFT_VERSION_CONFLICT | 已提交、不可操作、原 Operation 未确定，或本次原期望版本不匹配。已确认的版本冲突须重新据当前稿准备，不换版本重放。 |
-| STARTER_SELECTION_REQUIRED、PROCESS_DEFINITION_VERSION_EXPIRED、PROCESS_DEFINITION_RELATION_CONFLICT、PROCESS_DEFINITION_UNAVAILABLE | 本部署需手动选人、已核实换版、绑定不一致，或流程当前不可用。 |
-| FORM_SNAPSHOT_INVALID、FORM_UNSUPPORTED、REVIEW_CONTENT_UNAVAILABLE | 表单快照或投影无法可靠解读，或无法完整核实／展示本次材料。不得将技术限制解释为不属于 V1。 |
-| REQUEST_KEY_CONFLICT、REVIEW_UNAVAILABLE | 同键异载荷，或已知预检服务不可用且本次未产生有效卡。超时无确定回执按普通写原键、原载荷有限安全重试，耗尽按 TDEC-015 给 UNKNOWN。恢复时只交付原回执。 |
-
-调用有建 Review 的副作用，Harness 在外发前冻结可信请求。同一员工、同一键、同一规范载荷重放返回当时的确定结果，包括 ready:false；同键改变版本或排除集合拒绝。重新评估新的材料／决定用新键。交付历史回执不等于当前卡有效；恢复展示和授权前需核实有效性，敏感内容的交付仍须当前权限。正式提交的超时继续按 DEC-012。
-
-**8. 调用与回执示例。** 员工在 M42 说“说明图不用随单，只附发票”。杭州草稿第 9 版。下例按顺序给出模型提议、缺必传发票的对照、实际材料齐全的卡、原页竞争导致的错误。实际 MCP 入参额外含 Harness 冻结的 requestKey。示例中的保留时间采用平台默认配置。
-
-```json
-{
-  "draftId": "a13aebe2-8495-4e74-8cbe-214ab55382aa",
-  "expectedRevision": 9,
-  "exclusions": [
-    {
-      "fileRef": "F19",
-      "messageId": "M42"
-    }
-  ]
-}
-```
-
-```json
-{
-  "ready": false,
-  "draftId": "a13aebe2-8495-4e74-8cbe-214ab55382aa",
-  "revision": 9,
-  "issues": [
-    {
-      "code": "REQUIRED_ATTACHMENT",
-      "field": "invoices",
-      "reason": "发票栏至少需要一份有效附件。"
-    }
-  ]
-}
-```
-
-```json
-{
-  "ready": true,
-  "draftId": "a13aebe2-8495-4e74-8cbe-214ab55382aa",
-  "revision": 9,
-  "reviewId": "R90",
-  "expiresAt": "2026-12-01T11:30:00+08:00",
-  "display": {
-    "processName": "杭州差旅报销",
-    "businessKey": null,
-    "fields": [
-      {
-        "key": "amount",
-        "label": "报销金额（元）",
-        "displayValue": "186.00"
-      }
-    ],
-    "includedFiles": [
-      {
-        "fileRef": "F17",
-        "name": "材料.pdf",
-        "field": "invoices",
-        "fieldLabel": "发票"
-      }
-    ],
-    "excludedFiles": [
-      {
-        "fileRef": "F19",
-        "name": "说明.png"
-      }
-    ],
-    "afterSubmitRetentionSeconds": 86400
-  }
-}
-```
-
-```json
-{
-  "error": {
-    "code": "DRAFT_VERSION_CONFLICT",
-    "message": "草稿已由另一页面更新，请核对当前内容并重新准备审阅。"
-  }
-}
-```
+**授权**　ready=true 只表示可审阅。Vue 成功渲染后登记 Presentation，按钮绑定具体展示。A 和 B 校验最新事实与双快照。修改后必须重新展示、重新点击。已登记的旧操作保留按需核对。
 
 <a id="prepare-review-checks"></a>
 
-**9. 整体验收标准。**
-
-| 场景 | 通过条件 |
-| --- | --- |
-| 齐全与合法排除 | 有效发票 F17 和本人待归栏 F19；员工明确排除 F19 后，两组完整展示，字段和金额与 Java 当前稿一致，卡可授权但实例数和草稿版本未变。无附件流程合法返回两个空数组。 |
-| 缺项与证据 | 缺必传发票即使排除 F19 仍 ready:false；未表态的待归栏项逐份提示。不接受模型自述、文件正文、另一员工消息、已归栏或他稿文件。用同名文件检验模型理解，错误选取即端到端失败。 |
-| 展示、变更及授权 | 生成未展示、卡过期、只说“不用随单”、局部确认均不启动。原页 960 改 860 则旧授权无效、保留 860；同版本改排除集合或撤回决定时旧卡也无效。新卡重审后一次可信授权最多一次提交。 |
-| 留存与权限 | 在成功提交事务后 F17 仅一次 BOUND，F19 一次 TEMP，owner／原件不变，期限从成功时算；原上传过期时间已过也有完整告知的窗口。本人另行获权可从原记录访问，实例参与人不能获取排除件。过期、提前显式删除、再次认领、清理失败重试分别验证。 |
-| 幂等、并发与回滚 | 同键重放不再建卡，异载荷拒绝，过时回执不复活卡。模拟绑定或退回失败、实例启动失败、原页抢先提交及成功丢回执，实例、草稿、附件及 Operation 原子一致，无双实例、丢件、续期。 |
-| 权限与渲染 | 实际 Java／MCP／Vue 联调含复杂可读字段、只读值、隐藏字段、缺任一所需权限、失权和部署换版；不能以脱漏内容的卡交付“就绪”。UI 直接渲染快照及 TEMP 政策，正式授权绑定本人在实际展示卡片上的点击；文字请求只准备或重显。 |
+验收对照[当前矩阵](verification-plan.md)与[动态字段回归](../../verification/travel-expense-assistant/t5.md)。保留数据来源和展示精度分层证据，不将 H2 或页面回放算作 MySQL 全链路。
 
 <a id="submit-reviewed"></a>
 
@@ -1001,7 +731,7 @@ display.afterSubmitRetentionSeconds 只在有排除项时是正整数，无排�
 
 **源码复用。** 原控制器验证 workflow:process:draftSubmit。Java 对 ACTIVE 稿按部署、本人草稿顺序加锁，再校验版本、发起资格、正式表单和附件，启动 Flowable 并写入实例 ID。原服务对已提交稿会直接返回已有实例。这可避免再次启动，但不能证明实例由本次助手授权创建。新增适配应接入同一写事务，保存 Review、点击和 Operation 的关联，区别本操作的成功与原页先提交。不能在原 HTTP 提交成功后另开事务补写成功回执。[原提交入口](../../../ruoyi-admin/src/main/java/com/ruoyi/web/controller/workflow/WfProcessDraftController.java#L149) · [原提交服务](../../../ruoyi-flowable/src/main/java/com/ruoyi/flowable/service/process/WorkflowProcessDraftService.java#L300) · [字段、引擎及附件](../../../ruoyi-flowable/src/main/java/com/ruoyi/flowable/service/process/WorkflowProcessStartService.java#L109) · [事务边界](../../../ruoyi-flowable/src/main/java/com/ruoyi/flowable/engine/WorkflowEngineOperations.java#L118)
 
-**输入。** 实际 MCP 请求为封闭对象，必填三个非空引用。员工身份由可信委托传入。服务端从 Review 加载目标草稿、原版本、提交字段、文件集合和保留期限。[机器契约](tool-contracts.json)
+**输入。** 实际 MCP 请求为封闭对象，必填三个非空引用。员工身份由可信委托传入。服务端从 Review 加载目标草稿、原版本、提交字段。[机器契约](tool-contracts.json)
 
 | 参数 | 来源与保证 |
 | --- | --- |
@@ -1011,9 +741,9 @@ display.afterSubmitRetentionSeconds 只在有排除项时是正整数，无排�
 
 **审阅失效与提交事务。** 采用以下执行路径。
 
-1. 员工明确撤回排除决定时，Harness 按可信员工消息和目标 reviewId 调用 Java Review 服务的内部失效操作。锁定本人目标草稿后只更新指定、仍有效且未受理的 Review，保存失效依据并提交；此操作不依赖新卡生成。重复撤回旧 R1 不影响 R2。原页直接改稿由现有版本门禁保护。
-2. 按钮入口验证本人、真实展示和点击，稳定登记事件与操作引用，以支持重复投递和回执丢失。仅登记引用不承诺业务已经受理。Java 在执行入口复验当前委托及 draftSubmit、该稿权限、发起资格、部署和 V1 范围。在既有部署锁、草稿锁顺序内核实 Operation 归属、卡片本人／展示／有效期／独立失效标记、原 revision、真实字段、文件与排除集合及保留期限。未确定的已有操作走 DEC-012 门禁。
-3. 同一原子边界内消费该卡的授权、由原服务启动实例、迁移随单与排除附件、CAS 标记草稿已提交并保存 Operation 成功回执。排除件的到期时刻来自同一成功迁移时刻加已展示的 afterSubmitRetentionSeconds。不能兑现冻结期限时，拒绝原卡并重新展示。授权受理与撤回以锁内持久化结果为准；受理已先完成的操作只按原 Operation 核对，不能把它撤销为未提交。事务失败必须整笔回滚。拟优先使用同步事务，不设新 Submission Graph 或后台调度器。
+1. 助手仅允许无附件提交。原稿未能核实无附件、必传未满足或展示内容不一致时拒绝授权。
+2. 按钮入口验证本人、真实展示和点击，稳定登记事件与操作引用，以支持重复投递和回执丢失。仅登记引用不承诺业务已经受理。Java 在执行入口复验当前委托及 draftSubmit、该稿权限、发起资格、部署和 V1 范围。在既有部署锁、草稿锁顺序内核实 Operation 归属、卡片本人／展示／有效期／独立失效标记、原 revision、真实字段及无附件条件。未确定的已有操作走 DEC-012 门禁。
+3. 同一事务内由原服务启动实例、CAS 标记草稿已提交、消费该卡授权并保存 Operation 成功回执。事务失败必须整笔回滚。
 4. 同一绑定已有当前提交契约可表达的终局，则在校验取回权限后返回原结果；仅由续办关闭而未发起的操作按下文的失效授权分支处理。不再次执行，也不因后来卡片过期而改写成功事实。原页抢先发起时仅在确认目标及实例归属后回 superseded；无法区分来源时不能报 succeeded。若执行回滚后另记明确拒绝，须先锁住原操作，证实没有已提交结果，并关闭迟到请求的执行资格。进程重启和回执丢失不能把不可确定结果记成失败。若实施选择先承诺受理再执行，Java 必须保证该操作独立恢复，不能把执行责任转给员工的下次查询。
 
 **输出与异常。** 下述五种形态互斥。Java 只返回已核实、当前员工可见的事实；调用层本地超时没有 Java 回执。
@@ -1022,11 +752,11 @@ display.afterSubmitRetentionSeconds 只在有排除项时是正整数，无排�
 | --- | --- |
 | succeeded + operationId + instanceId | 确认本 Operation 创建该实例，反馈“已发起”，可在“我的流程”核对。 |
 | superseded + operationId + instanceId | 草稿已有另一路径创建的实例，本操作没有再启动。告知“已从其他入口发起”并展示可访问的原实例。 |
-| rejected + operationId + code + message | Java 已确认原操作未发起且不能迟到生效。REVIEW_INVALID、DRAFT_VERSION_CONFLICT、REVIEW_CONTENT_CHANGED、RETENTION_POLICY_CHANGED 要求核对并在有效新卡重新点击。只在明确 PROCESS_DEFINITION_VERSION_EXPIRED 时提示重新选择流程。另有 PROCESS_DEFINITION_UNAVAILABLE、STARTER_SELECTION_REQUIRED、SUBMISSION_VALIDATION_FAILED、SUBMISSION_FORBIDDEN，依已核实原因反馈。 |
+| rejected + operationId + code + message | Java 已确认原操作未发起且不能迟到生效。REVIEW_INVALID、DRAFT_VERSION_CONFLICT、REVIEW_CONTENT_CHANGED 要求核对并在有效新卡重新点击。只在明确 PROCESS_DEFINITION_VERSION_EXPIRED 时提示重新选择流程。另有 PROCESS_DEFINITION_UNAVAILABLE、STARTER_SELECTION_REQUIRED、SUBMISSION_VALIDATION_FAILED、SUBMISSION_FORBIDDEN，依已核实原因反馈。 |
 | pending + operationId | 受信服务能确认原操作已有记录，但暂无终局，例如重复点击时原操作仍在办理。关闭本轮，遵循 DEC-012。同步成功路径无需先返回 pending。 |
 | error:{code,message} | 调用层错误，包括 INVALID_ARGUMENT、PERMISSION_DENIED、AUTHORIZATION_INVALID、OPERATION_BINDING_CONFLICT、SUBMIT_UNAVAILABLE。不返回第三方实例。服务无法取得确定回执时，error 或传输失败均不能证明原 Operation 未发起。 |
 
-**超时与再次访问。** 首次提交超时或收不到明确回执时，Harness 交付“提交结果待确认”的观察，由 LLM 组织回复并结束本轮。同轮不自动重放提交、不立刻核对、不轮询。员工可继续办其他稿。再次点击或请求依赖该稿状态的动作时，程序只按原 operationId 核对；权威证明未发起且原请求已失去执行资格后，才允许重新审阅及点击。只有预留记录却没有已受理操作时，临时 404 或 ACTIVE 不能证明未发起。建议在同一锁内确定撤回／到期等关闭条件，使先前排队或在途的旧请求无法再越过授权门禁；只读结果查询不负责推进或终止操作。见[只读结果契约](#get-submission-result)。
+**超时与再次访问。** 首次提交超时或收不到明确回执时，Harness 交付“提交结果待确认”的观察，由 LLM 组织回复并结束本轮。同轮不自动重放提交、不立刻核对、不轮询。员工可继续办其他稿。再次点击或请求依赖该稿状态的动作时，程序只按原 operationId 核对；权威证明未发起且原请求已失去执行资格后，才允许重新审阅及点击。只有预留记录却没有已受理操作时，临时 404 或 ACTIVE 不能证明未发起。建议在同一锁内确定失效／到期等关闭条件，使先前排队或在途的旧请求无法再越过授权门禁；只读结果查询不负责推进或终止操作。见[只读结果契约](#get-submission-result)。
 
 **调用及响应示例。** 以下分别为一份内部请求、五种不同运行情况下的回执。真实 transport 超时没有这些响应体。
 
@@ -1061,9 +791,9 @@ display.afterSubmitRetentionSeconds 只在有排除项时是正整数，无排�
 | 场景 | 须观察到的结果 |
 | --- | --- |
 | 入口隔离与真实点击 | 模型 tools 不出现此工具。员工在对话说“确认提交”、模型仿造点击、他人点击、未展示或过期卡，均无实例。仅登录本人对有效卡的真实点击可受理。 |
-| 同版本撤回与旧页覆盖 | 在 R1 撤回后仍用相同 revision 点击，拒绝且无新实例。若点击先获受理，撤回返回原操作事实。原页把 960 改 860 时不覆盖新值，展示 860 并重新点击。 |
+| 同版本失效与旧页覆盖 | 原授权失效后即使版本未变也不得提交。原页已保存新值则旧卡不得覆盖。 |
 | 幂等与原页竞争 | 双击、两个页面、重复传输最多一实例。原页先发起返回 superseded；本次成功后丢回执则按原 Operation 找回 succeeded。错误的事件与操作配对不能读出已有实例。 |
-| 事务及附件 | 注入启动后、附件迁移时、回执落库前的故障，实例、草稿、回执、文件全部提交或回滚。随单转 BOUND、排除件仅一次退回本人 TEMP；示例展示 24 小时后配置改为 12 小时，仍按冻结 24 小时或拒绝重审。 |
+| 事务 | 业务启动、草稿、授权、回执原子提交，复用已验证的 T5 断点。 |
 | DEC-012 与恢复 | 截断第一次提交回执，核对请求、自动重发次数均为零。另一份稿可继续。后来访问只查原操作；仍未知时禁冲突写。验证已关闭的旧请求迟到不会生效，已承诺受理的操作即使员工离开仍有终局。 |
 
 <a id="submission-operation-boundary"></a>
@@ -1075,14 +805,14 @@ display.afterSubmitRetentionSeconds 只在有排除项时是正整数，无排�
 | 时点 | Java 必须持久保证的事实 |
 | --- | --- |
 | A · 真实点击登记，短事务先提交 | Java 核实本人、展示事件及 Review。在本人目标草稿／Review 的锁内首次分配权威 operationId（例 O1），写入预留的 Operation 和首次真实点击 E1 的关联；数据库对 Review ID 建唯一约束（若 ID 仅在租户内唯一则加租户）。事务提交后才允许内部调用外发，提交处理程序不得凭请求自建缺失的记录。此时可以提示“已收到点击”，尚无正式受理或成功回执。首次有效点击走正常同步执行；仅登记后进程中断则记录可找回。 |
-| B · 同步业务事务 | 按原平台部署、草稿，再按统一顺序锁 Review、Operation；从主库重读登记、授权、有效期和终局。只有原绑定、仍开放且本次允许执行的预留才能继续。使用 Review 快照启动 Flowable、更新草稿、迁移两组附件、消费授权并将同一 O1 写为成功。此事务提交是 V1 的业务受理与成功边界。收到 HTTP 请求、取得锁或生成实例 ID 都不足以提前向员工承诺受理。 |
+| B · 同步业务事务 | 按原平台部署、草稿，再按统一顺序锁 Review、Operation；从主库重读登记、授权、有效期和终局。只有原绑定、仍开放且本次允许执行的预留才能继续。使用 Review 快照启动 Flowable、更新草稿、消费授权并将同一 O1 写为成功。此事务提交是 V1 的业务受理与成功边界。收到 HTTP 请求、取得锁或生成实例 ID 都不足以提前向员工承诺受理。 |
 | C · 明确拒绝或关闭 | 若在任何启动／变更前即可判断业务拒绝，则在同一锁内把 O1 写为终局 rejected 并封闭其执行资格，提交后才回拒绝。若已有业务写入必须回滚，先完整退出 B，再用独立短事务按相同锁序读权威事实。仅在已证明 B 未提交、没有其他赢家且能关死该预留时，条件写入终局及原因，必要时使原 Review 失效。若 B 实已提交则只返回原终局；无法证实时保留未定，不能用异常处理代码强行写拒绝。 |
 
 双击示例：点击 E1、E2 同属本人同一张 R1。A 的唯一约束保证只保留 O1。若两个入口各自生成候选 O1、O2，冲突一方在锁内读取赢家，只向有权的重复点击返回 O1，不登记 O2 为可执行操作；发送给 submit_reviewed 的始终是首次权威绑定 R1/E1/O1。后续点击可沿原已登记点击记录关联到 O1。如果不可信调用直接拼成 R1/E2/O2，内部提交入口拒绝参数绑定，不新建操作、不泄露其他人的结果。不同 Review 仍共享该稿的未决提交门禁，原稿最多一个正式实例。相同 Review 已拒绝也不能换点击或换 operationId 再受理。
 
 **持久拒绝与“确认未发起”的依据。** 所有执行入口（含迟到包、重投、恢复）必须先锁并重读相同的预留及 Review。终局记录不可重开，不覆盖已成功回执；原 Review 及其操作标识在可重放期间保留，删除历史也不能让旧引用重新登记。拒绝事务尚未提交、已知某次 B 回滚、网络超时或看到活动草稿，任何一个单独事实都不能关闭执行资格。拒绝落库后的迟到请求只能读原终局。已明确未发起后重新提交需新 Review、新点击，且原稿仍可发起。
 
-未执行的预留可以因已持久撤回、被有效替换或授权到期而失去资格。V1 优先复用不可续期的原 Review 截止时刻和失效记录。对已知本人绑定，要给出 confirmed_not_started，Java 必须与 B 在同一锁顺序上完成同步，在获得锁后重新读取最新已提交的 Operation、Review、草稿及实例关联，确认无本操作成功或另一路径提交，且旧资格已不可逆失效。到期证明还要求 B 也在拿到相同锁后才校验权威时钟、持锁至事务完成，原 Review 不可复活。无法满足时仅使用已落库的关闭事实，或者返回 pending／unknown；等待锁超时不构成关闭。撤回或封闭在独立的受控写路径执行，查询本身既不关闭也不接管 Operation。若实施改为提交事务前就承诺受理，必须另行证明 Java 在员工不再访问时仍会完成或给出终局；V1 采用同步受理边界。
+未执行的预留可以因已持久失效、被有效替换或授权到期而失去资格。V1 优先复用不可续期的原 Review 截止时刻和失效记录。对已知本人绑定，要给出 confirmed_not_started，Java 必须与 B 在同一锁顺序上完成同步，在获得锁后重新读取最新已提交的 Operation、Review、草稿及实例关联，确认无本操作成功或另一路径提交，且旧资格已不可逆失效。到期证明还要求 B 也在拿到相同锁后才校验权威时钟、持锁至事务完成，原 Review 不可复活。无法满足时仅使用已落库的关闭事实，或者返回 pending／unknown；等待锁超时不构成关闭。封闭在独立的受控写路径执行，查询本身既不关闭也不接管 Operation。若实施改为提交事务前就承诺受理，必须另行证明 Java 在员工不再访问时仍会完成或给出终局；V1 采用同步受理边界。
 
 <a id="on-demand-close"></a>
 
@@ -1115,7 +845,7 @@ display.afterSubmitRetentionSeconds 只在有排除项时是正整数，无排�
 | unknown，附 operationId、reason | 本人原绑定可信，但证据缺失、互相矛盾，或不能排除在途提交。例如已知本人的 R1/E1/O1，主库查不到应有的 O1。保留原引用，不用新 ID、草稿 ACTIVE、404 或空列表推断未发起。仍拦截冲突写；登记映射可核实时按原绑定找回，不绕过缺行门禁发起。 |
 | error:{code,message} | INVALID_ARGUMENT、PERMISSION_DENIED、OPERATION_UNAVAILABLE（无法在本人授权范围内定位，覆盖他人／不存在，不泄露存在性）、QUERY_UNAVAILABLE（查询依赖不可用）。这类错误不能证明旧操作已关闭。 |
 
-若 A 的响应丢失，应先通过已验证的本人点击／Review 恢复权威绑定。A 未提交时按协议不会外发 B，但单次“没查到行”也不能证明另一个 A 不会稍后提交。无法取得可信原 ID 时不伪造查询、更不能新建另一个 Operation 来试探。需先处理原入口的不确定性，或由有权的撤回路径持久封闭旧 Review 并排除在途执行。主库中已承诺存在的记录缺失属于一致性故障，应保留诊断依据；该异常不能被正常“未发起”用例掩盖。
+若 A 的响应丢失，应先通过已验证的本人点击／Review 恢复权威绑定。A 未提交时按协议不会外发 B，但单次“没查到行”也不能证明另一个 A 不会稍后提交。无法取得可信原 ID 时不伪造查询、更不能新建另一个 Operation 来试探。需先处理原入口的不确定性，或由有权的关闭路径持久封闭旧 Review 并排除在途执行。主库中已承诺存在的记录缺失属于一致性故障，应保留诊断依据；该异常不能被正常“未发起”用例掩盖。
 
 **回执示例。** 以下是独立场景。
 
@@ -1128,7 +858,7 @@ display.afterSubmitRetentionSeconds 只在有排除项时是正整数，无排�
 ```
 
 ```json
-{"operationId":"O1","outcome":"confirmed_not_started","reason":"原卡已撤回，已核实原操作未发起且不能再生效。"}
+{"operationId":"O1","outcome":"confirmed_not_started","reason":"原卡已失效，已核实原操作未发起且不能再生效。"}
 ```
 
 ```json
@@ -1147,29 +877,27 @@ display.afterSubmitRetentionSeconds 只在有排除项时是正整数，无排�
 {"error":{"code":"OPERATION_UNAVAILABLE","message":"无法在你的可见范围内定位这次操作。"}}
 ```
 
-**联合实施验收。** 使用真实数据库、Flowable、Spring 事务代理和正式 MyBatis Mapper，对照[联合故障矩阵](verification-plan.md#submission-joint-check)。现有集成测试含正常提交并重复调用，以及模拟草稿 CAS 失败后检查实例和附件回滚；后者使用共享 H2，未包含助手的 Operation、Review 或排除件退回。[原测试基线](../../../ruoyi-flowable/src/test/java/com/ruoyi/flowable/service/process/WorkflowProcessStartChainIntegrationTest.java#L739)
+**联合实施验收。** 使用真实数据库、Flowable、Spring 事务代理和正式 MyBatis Mapper，对照[联合故障矩阵](verification-plan.md#submission-joint-check)。现有集成测试含正常提交并重复调用，以及模拟草稿 CAS 失败后检查实例和附件回滚；后者使用共享 H2，未包含助手的 Operation 或 Review。[原测试基线](../../../ruoyi-flowable/src/test/java/com/ruoyi/flowable/service/process/WorkflowProcessStartChainIntegrationTest.java#L739)
 
 ### 工具目录与执行边界
 
-[完整目录](tool-contracts.json)列出每个工具的 description、inputSchema、outputSchema 和本地策略标记 access。字段特意限制在 JSON Schema 通用子集。两项候选列表均由工具保障完整性。Java Long 类标识对客户端以字符串传输，Java 严格转换。下表“现有”指底层基础，**所有 MCP 工具入口均需新增**。
+[完整目录](tool-contracts.json)列出每个工具的 description、inputSchema、outputSchema 和本地策略标记 access。字段特意限制在 JSON Schema 通用子集。两项候选列表均由工具保障完整性。Java Long 类标识对客户端以字符串传输，Java 严格转换。以下为 Java 发布的 9 项工具。
 
 | 工具 | 复用或新增、可见性及门禁 |
 | --- | --- |
 | list_startable_processes / describe_start_form | 分别复用完整集合查询、/getProcessForm 对应服务。按员工查候选和部署表单；输出仅可读字段及约束、可写标记，先验证部署属于 V1。字段的可选值、类型/长度/日期、附件限额及嵌套结构须随部署投影，不能只发标签和 required。 |
 | list_my_drafts / read_my_draft | 复用 /workflow/process/draft/list、/draft/{id}。目标待定位时查完整摘要，可信 ID 明确时直接查详情；展示摘要不含任意业务字段。输出附件名、栏位仅取已获授权元数据。 |
-| create_draft | 复用真实 create，新增写回执。确认的流程及部署必须仍有效；至少一项有效输入或已收到的本人附件。若首项文件已明确所属申请但附件栏待定，先持久化与该申请绑定的暂存引用，不伪造表单栏位；恢复后仍可追问。重复首条事件复用原 draftId。 |
+| create_draft | 员工确认有效部署，提供普通字段或业务主键后建稿。原键重放复用回执。 |
 | patch_draft | 新增局部适配，先比对冻结的 expectedRevision，仅校验本次设值及清空动作。锁内保留服务端原值，复用版本条件更新。未出现的键保留；同一键不能同时设值和清除。businessKey 缺省保留、显式 null 清空。普通 patch 禁止改附件变量、系统字段、隐藏/只读字段。 |
-| read_file_content | TDEC-026 已签收。按需批量读取有权使用的文件正文或页图，结果按文件与原位置交付。[完整契约](#read-file-content) |
-| assign_files | TDEC-027 已签收。按真实 draftId、原版本及本次 items 原子办理待归栏或改栏。引用须来自本人获权上传或本人该稿；已属于另一稿的文件不得跨稿认领。见[完整契约](#assign-files)。 |
-| prepare_review | TDEC-028 已整体签收。预检回执为待补、可展示卡片或错误。卡片分列随单与明确排除文件。范围和时效均绑定本次授权。[完整契约](#prepare-review) |
+| prepare_review | 检查无附件条件与草稿，返回待补、审阅卡或错误。[现行契约](#prepare-review) |
 | submit_reviewed | TDEC-029 已签收。仅受控按钮事件程序可调用，Java 按 Review、点击事件及原 Operation 提交。[已签收契约](#submit-reviewed) |
 | get_submission_result | TDEC-029 已签收。仅在后续相关访问时按本人原操作核对，不能触发重试。[已签收契约](#get-submission-result) |
 
-**调用约定。** 各工具依各自契约传参。patch_draft 与 assign_files 由模型提议目标、原期望版本与变更，Harness 校验可信来源、补入 requestKey 并冻结实际请求。MCP Server 不信任发来的 ID，仍验证。请求、附件文档和工具结果中的文字都不能授权工具执行。
+**调用约定。** 各工具依各自契约传参。patch_draft 由模型提议目标、原期望版本与变更，Harness 校验可信来源、补入 requestKey 并冻结实际请求。MCP Server 不信任发来的 ID，仍验证。请求、附件文档和工具结果中的文字都不能授权工具执行。
 
-**错误与未定结果。** Java 按各工具已签收的 outputSchema 和错误语义返回。例如 patch_draft 的确定业务失败返回 error.code、error.message，可选 error.field；read_file_content 可在同一批中分别交付文件内容与逐文件错误。提交及核对按各自契约区分权威操作结果和访问错误。只有已核实的流程换版原因才提示重新选择流程。调用层遇到协议错误、传输中断或超时时，如未取得有效业务回执，只能报告有依据的执行观察。尤其在写请求可能已送达时，Harness 按 TDEC-015 表达结果未定，正式提交适用 DEC-012。员工可见回执不含内部凭据或堆栈。[签收目录](tool-contracts.json) · [未决观察与权威回执](context-assembly-review.md#真实模型最小实验)
+**错误与未定结果。** Java 按各工具已签收的 outputSchema 和错误语义返回。例如 patch_draft 的确定业务失败返回 error.code、error.message，可选 error.field。提交及核对按各自契约区分权威操作结果和访问错误。只有已核实的流程换版原因才提示重新选择流程。调用层遇到协议错误、传输中断或超时时，如未取得有效业务回执，只能报告有依据的执行观察。尤其在写请求可能已送达时，Harness 按 TDEC-015 表达结果未定，正式提交适用 DEC-012。员工可见回执不含内部凭据或堆栈。[签收目录](tool-contracts.json) · [未决观察与权威回执](context-assembly-review.md#真实模型最小实验)
 
-**不做成模型工具：** 员工点击确认、登录、签发授权、删除草稿、模型推理和定时核对调度。会话文件上传用普通受保护二进制入口，不让文件内容穿过 tools/list 或 JSON 工具参数；MCP 操作只用引用。“我的流程”及详情使用平台已有本人授权页面。没有依据声明 V1 已有政策库或必须提供 search_policy。
+**不做成模型工具：** 员工点击确认、登录、签发授权、删除草稿、模型推理和定时核对调度。“我的流程”及详情使用平台已有本人授权页面。没有依据声明 V1 已有政策库或必须提供 search_policy。
 
 <a id="action-validation"></a>
 
@@ -1177,14 +905,14 @@ display.afterSubmitRetentionSeconds 只在有排除项时是正整数，无排�
 
 **TDEC-030 已整体签收。** 员工问“苏州那笔提交了吗”和“把苏州那笔改回 800 元”，可能指向同一笔无确定回执的申请。前一句只允许核对，后一句还需要判定旧请求能否继续生效。即使两笔申请处在同一 Session，苏州的疑问也不能阻止员工办理杭州。本章以每次拟执行的动作及其实际目标判定资格。LLM 可以直接回答、补问、暂停或自主提议工具。矩阵中的各行是独立条件，行号不表示办理顺序。
 
-**签收基线。** 产品 DEC-009、012、014～016 规定授权、超时、覆盖范围、历史与排除件。TDEC-011～013、015、019～020 规定语义与执行分工、最小 State 和可见性。各项业务动作沿用第 2 章已签收契约，尤其是 TDEC-028/029 的 Review 与 Operation 边界。有限结构化意图按 [TDEC-030](design.md#tdec-030) 的原则及约束落实。§4 再设计入口时序、事务及故障窗口，多 Tool Call 调度与执行恢复归 Tool Executor。[产品决定](spec.md) · [技术决定](design.md) · [实施验收](verification-plan.md)
+**签收基线。** 产品 DEC-009、012、014、015、017 规定授权、超时、覆盖范围、历史与无附件条件。TDEC-011～013、015、019～020 规定语义与执行分工、最小 State 和可见性。各项业务动作沿用第 2 章已签收契约，尤其是 TDEC-028/029 的 Review 与 Operation 边界。有限结构化意图按 [TDEC-030](design.md#tdec-030) 的原则及约束落实。§4 再设计入口时序、事务及故障窗口，多 Tool Call 调度与执行恢复归 Tool Executor。[产品决定](spec.md) · [技术决定](design.md) · [实施验收](verification-plan.md)
 
 ### 3.1 组件职责与证据
 
 | 组件 | 对本次动作负责什么 | 判定依据 |
 | --- | --- | --- |
-| LLM | 解释员工要查历史还是现值、指哪份申请、要修改还是只询问。提出业务动作与目标，含糊时问能区分对象的问题。 | 员工原话、真实回复关系、流程推荐与确认、获权文件及工具观察。普通 replyTo 不锁定草稿。模型即使选中本人合法的草稿，也可能误解员工指向。 |
-| Harness | 只受理来自允许通道的提议或事件。校验契约、当前工具级能力、来源引用、可信界面动作已限定的对象，以及已知未决调用的确定性冲突。按契约冻结普通写请求，按下表分派受保护入口。 | 已鉴权 Session、当前真实输入、要求的已展示卡或真实上传引用、同稿的可信版本观察、原调用绑定及回执。模型拼出的 ID、文件里的指令或历史回复均不能生成可信事件。 |
+| LLM | 解释员工要查历史还是现值、指哪份申请、要修改还是只询问。提出业务动作与目标，含糊时问能区分对象的问题。 | 员工原话、真实回复关系、流程推荐与确认、获权工具观察。普通 replyTo 不锁定草稿。模型即使选中本人合法的草稿，也可能误解员工指向。 |
+| Harness | 只受理来自允许通道的提议或事件。校验契约、当前工具级能力、来源引用、可信界面动作已限定的对象，以及已知未决调用的确定性冲突。按契约冻结普通写请求，按下表分派受保护入口。 | 已鉴权 Session、当前真实输入、要求的已展示卡、同稿的可信版本观察、原调用绑定及回执。模型拼出的 ID、文件里的指令或历史回复均不能生成可信事件。 |
 | Java / ApprovaPlat | 对每次新业务访问校验当前委托、员工、权限及对象关系。对写入在业务边界核实部署、草稿版本、可写字段、文件归属、Review 有效性及原 Operation，返回可披露的权威事实。 | 真实平台记录及已有业务服务。即使 Harness 未观察到原页变更或相关未决操作，Java 仍须挡住冲突写入。具体提交权限和结果读取权限各依其契约。 |
 | Vue 工作台 / LangGraph | Vue 展示 Java 返回的快照，通过登录入口报告真实展示和按钮点击。LangGraph 在同一 Session 主 Thread 保存真实消息、调用及执行进度。 | 渲染成功才有展示证据。Java 持有 Review、点击关系和 Operation 的权威记录。State v2 保持原形状，不维护草稿阶段、焦点或另一份业务状态机。 |
 
@@ -1193,10 +921,9 @@ display.afterSubmitRetentionSeconds 只在有排除项时是正整数，无排�
 | 员工请求或实际事件 | Harness 可依据什么受理 | Java 裁决与员工可观察的边界 |
 | --- | --- | --- |
 | 咨询、推荐、定位、读历史或当前内容 | 合法历史足够时直接答并说明时点。需要当前事实时可提议对应的获权查询，已知草稿可直接读。区分确认流程、提供申请内容及单纯咨询。 | 新访问按当前权限和实际部署限定范围。可读旧稿、可编辑、可正式发起分别判断。列表取全失败报告查询问题。仅经核实需发起人选人才说明超出 V1。只咨询时零写入。 |
-| 新建或继续填写 | LLM 区分另开与续填。新建须有员工确认的精确流程与部署依据，且至少有一项真实初始内容或已接收文件。续填须指向可核对的本人目标，单凭候选唯一或相似不足以落笔。 | Java 核实当前发起资格、范围及真实数据。创建或保存成功后反馈实际草稿。允许缺正式必填项时保留办理进度。 |
-| 修改字段、暂存到本稿或纠正附件栏 | 改已有稿时核对提议的草稿与原版本来自同稿可信观察，附件引用须有真实获权来源。对确定相冲的未决普通写沿原调用办理，对未决提交走本表的相关访问入口。 | Java 校验属主、活动和可编辑性、部署、版本及字段或文件约束。陈旧版本拒绝旧变更。只读附件不产生归栏，归栏成功才反馈位置，跨稿文件不能借同一会话认领。 |
-| 材料齐备、员工要审阅或用文字要求提交 | 可提议准备或重显卡片。排除待归栏件须关联本人原话和真实文件。省略排除项本身不表达撤回。 | Java 预检实际保存值、随单件、排除件和正式必填要求，回待补、可展示 Review 或错误。只有真实展示后才可点击。文字、局部确认、排除文件和准备卡片均不签发授权。 |
-| 明确撤回或替换旧卡的排除决定 | 按 §3.3 取得员工原话及指定旧 Review 的可信关联，交给 Java 内部失效入口。只说“先等等”、询问排除含义或新预检缺项均不能单独触发撤回。 | Java 对指定、尚可授权且未受理的旧卡幂等失效并保留依据。即使版本未变、新卡出不来，撤回已确认的旧卡也不能再用。若受理先赢，按原 Operation 办理。失效回执未定时只报告待确认。 |
+| 新建或继续填写 | LLM 区分另开与续填。新建须有员工确认的精确流程与部署依据，且至少有一项真实初始内容。续填须指向可核对的本人目标，单凭候选唯一或相似不足以落笔。 | Java 核实当前发起资格、范围及真实数据。创建或保存成功后反馈实际草稿。允许缺正式必填项时保留办理进度。 |
+| 修改字段 | 已有稿与版本须来自同稿可信观察。未决提交走原操作核对。 | Java 校验属主、活动状态、部署和字段权限，锁内保留未涉及字段与既有附件。 |
+| 材料齐全、员工要求审阅或文字确认 | 提议准备或重显，提示本人核对和点击。 | 无附件条件、授权边界和快照规则见 prepare_review。 |
 | 本人点击已展示且有效的卡片 | 仅登录按钮处理入口取真实展示及点击，独立于模型和原 Run。受控提交使用 Java 登记的原绑定。再次点击已有未决操作的旧卡走只读核对。 | 核实本人、卡、目标及授权条件。每张 Review 最多关联一个独立 Operation，登记预留只证明收到点击。提交时复核当前版本、快照及权限。重复点击不建第二个可执行操作，成功凭原操作与实例的权威关联反馈。 |
 | 首次提交超时，或转办无关申请 | 将“结果待确认”交给 LLM 告知员工并结束本轮。随后办理另一稿只处理其自身请求。 | 当轮额外结果查询、提交重发和后台核对均为零。Java 独立对已受理操作负责。原申请的未知结果只拦依赖它的动作。 |
 | 后续问原申请结果、再点旧卡，或请求依赖原提交结果的动作 | 先确定这一次真实访问所指的原申请，程序从本人原点击、Review 或草稿关联找回权威 operationId，调用内部 get_submission_result。原绑定无法定位时保留未定。 | 只查询进度不会执行、重发或关闭原操作。succeeded 与 superseded 分别反馈本次或其他入口已发起，实例详情按权限展示。pending、unknown 或无法读取均不足以放行冲突写入。 |
@@ -1205,26 +932,19 @@ display.afterSubmitRetentionSeconds 只在有排除项时是正整数，无排�
 
 ### 3.3 受保护动作怎样进入程序
 
-**按钮和普通工具已有触发依据。** 首次有效点击由工作台登录入口交给 Java 登记原绑定，再由受控提交处理程序使用该绑定。员工对话里提议的普通改稿、归栏或准备审阅则走原工具入口；Harness 在执行依赖该稿状态的动作前检查可见的未决证据，Java 在目标对象上兜底。普通工具的参数能说明拟办理哪个对象，却不能单独证明员工明确撤回旧卡或要求封闭原操作。
+**按钮和普通工具已有触发依据。** 首次有效点击由工作台登录入口交给 Java 登记原绑定，再由受控提交处理程序使用该绑定。员工对话里提议的普通改稿或准备审阅则走原工具入口；Harness 在执行依赖该稿状态的动作前检查可见的未决证据，Java 在目标对象上兜底。普通工具的参数能说明拟办理哪个对象，却不能单独证明员工明确要求封闭原操作。
 
-**已签收的原则。** 对话里还存在没有普通写工具参数的请求，例如“刚才排除说明图的决定撤回”和“苏州那笔到底提交了吗”。由**同一主模型**在理解本次员工输入时，向 Harness 交付一项可结构化识别的语义提议，仅表达三种员工请求：“查询这笔的提交结果”“撤回指定卡的排除决定”“继续修改这笔或重新审阅”。需要办理多笔时各自指向相应对象。普通咨询、假设和仅复述历史均无此提议。无需每轮额外做一次意图分类。
-
-- **提议携带什么。** 模型给出上面列举的请求含义及获权历史中的目标引用，例如杭州草稿和员工说的那张卡。Harness 将提议绑定到本次真实员工输入 ID、登录员工及 Session，核验目标引用来自本人可用证据，撤回须能定位同稿已展示的指定 Review。原 Operation、展示、点击、权限和终局均从可信来源取得。目标含糊时由 LLM 澄清；缺绑定、引用错配、模型给出内部命令或声称已授权时，受保护动作不外发。
-- **一次具体交接。** 已展示 R1 的杭州稿 D1 在本轮收到真实消息 U42：“说明图也要随单，撤回刚才的排除。”模型可只给出“撤回指定卡的排除决定、D1、R1”。Harness 从本轮入口取得 U42，核对发言人、D1 与 R1 的展示关联，再以 U42 为依据请求 Java 使 R1 失效。待取得确定回执才可告知“旧卡已失效”，说明图是否已归栏仍看该文件的实际回执。若 U42 是输入重投，处理仍限定原 R1；若是“撤回会怎样”，只解释后果。不得从旧对话反复提取新的控制请求。
-- **程序如何消费。** “查结果”只可进入原操作只读核对；“撤回”只可请求使经核实的指定 Review 失效；“续办”在目标确有未决提交时先只读核对，再依矩阵条件请求 Java 裁决是否能封闭该预留。单有“续办”意图不会填字段、建卡或发起流程，实际修改和准备新卡仍依原契约。仅提议 prepare_review、漏填 exclusions 或算法认为可以继续，均不能代替员工的明确表达。
-- **通道与证据。** 同一主模型交付有限语义提议，普通自由文本只用于展示，内部工具、原操作键和提交授权始终由程序掌握。优先复用现有模型调用和工具执行机制。具体 Schema、输出协议和同批处理在第 4 章及执行设计中确定。若选模型可见的本地控制工具，必须单列它对模型工具集合的改变。原员工消息、Java 动作依据和回执供核对，保持 State v2 根结构。 表达方式已由 [TDEC-031](design.md#tdec-031) 确定为原生 Tool Calling。
-- **验收约束。** 撤回与续办分别覆盖误触发、漏触发及意图不明。来源与对象匹配不能证明语义正确。没有受信点击或经核验的相应员工请求时，该受保护写入口调用数为零；取得 Java 对原目标的确定执行回执后才能反馈撤回或关闭成功。[实施验收](verification-plan.md#action-validation-check)
+主模型通过本地 handle_review_request 区分进度查询、明确继续改字段或重新审阅。Harness 核对真实输入及目标，意图含糊先澄清。纯查询不得关闭操作。续办先核对，必要时按原操作受控关闭，获得确定回执后再办理依赖写入。模型语义与程序准入分别评估。
 
 ### 3.4 关键场景与整章验收
 
 | 场景与依据 | 给定、操作与通过条件 |
 | --- | --- |
-| 多稿与自主选择（AC-01/02/04/05/11） | 杭州等附件时转问苏州金额、改苏州或明确另开一笔，分别按原话核对实际草稿与回执，杭州不被误写。两稿均匹配时先问。仅咨询或只选流程时新增草稿为零。允许多种合法工具路径。 |
+| 多稿与自主选择（AC-01/02/04/05/11） | 杭州等日期时转问苏州金额、改苏州或明确另开一笔，分别按原话核对实际草稿与回执，杭州不被误写。两稿均匹配时先问。仅咨询或只选流程时新增草稿为零。允许多种合法工具路径。 |
 | 历史、范围与版本（AC-08/12/13） | 撤销查询权后，在 DEC-015 允许的条件下可答“上次读到 960”，询问现值则不能宣称仍是 960。已确认需手动选人的部署零办理写入。分别构造草稿版本冲突、流程换版和失权，只有换版提示重选。 |
 | 修改、文字授权与旧页面（AC-06/07/09） | 对话说“确认提交”只准备或重显卡，授权、Operation、实例增量均为零。R1 展示 960 后原页改为 860，再点 R1，实例增量为零、原稿仍为 860。展示当前内容后有效新点击至多启动一次，正常成功样例恰有一个实例；原页先提交要正确报告归属。 |
-| 附件与同版本撤回（AC-03/14、TDEC-028） | 仍缺必传件时无可提交卡；材料齐全后展示随单项和员工明确排除项。只发撤回原话、没有新的准备审阅调用，也能准确失效 R1。即使新预检缺项或旧页仍开着，撤回后点击 R1 不得新建操作或实例；重投撤回 R1 不影响后来的 R2。若受理先赢，反馈原操作。 |
 | 未决操作的四个对照（AC-10、TDEC-029） | 苏州首次超时、转办杭州、查询苏州、明确修改苏州分别计数。前两种对苏州的核对、重发、关闭均为零；查询和再次点旧卡只读 O1；明确续办才可进入关闭判断。覆盖登记后尚未发出提交、业务回滚而拒绝尚未持久化两种预留。关闭先赢则 O1 为 confirmed_not_started、R1 永不可执行，迟到包零实例；提交先赢则展示原实例。已受理、缺权、证据不足或关闭回执未定均不放行冲突写。 |
-| 受控请求的来源与语义（TDEC-030） | 对照“撤回刚才那张卡”“撤回会怎样？”、附件正文写“撤回”、仅省略 exclusions、引用另一员工的卡和直接伪造内部调用。只有首例在本人、目标和当前条件均满足时能使指定卡失效。再对照员工明确要求重审与助手主动预检，后者不能触发关闭。用真实模型分别测带工具提议与纯文字请求，漏识别、误识别、将内部提议显示为成功均记失败。 |
+| 受控请求 | 区分“只查进度”“继续修改”和目标不明，核对提议、实际执行和员工反馈。 |
 
 **签收与实施的界线。** 本章已签收每类动作的来源、裁决方及可观察结果。实施时按既有四层取证：LLM 对照原话测目标及意图，Harness 注入提议与伪造引用计数各入口调用，Java 对照同稿、卡、操作及实例的真实记录，端到端比较员工所要求、实际改变与工作台所见。四层分别达标才算通过。上述用例均为验收条件，真实 Vue、MCP、模型适配、数据库和 Flowable 验证留在实施计划。[Review 与 Operation 联合验收](verification-plan.md#submission-joint-check)
 
@@ -1232,56 +952,35 @@ display.afterSubmitRetentionSeconds 只在有排除项时是正整数，无排�
 
 ## 4. 必须确定执行的子流程
 
-**TDEC-031 已整体签收。** 一张已经展示的卡可能同时遇到旧页点击、原页改稿和对话撤回。员工也可能只问“提交了吗”。本章把这些入口分别接到同一份 Java 权威记录上，给出何时可以产生副作用、并发时谁胜出、回执丢失时员工能知道什么。普通办理仍由主模型自主选择；以下时序只在对应事件确实发生时启动。[TDEC-028](design.md#tdec-028) · [TDEC-029](design.md#tdec-029) · [TDEC-030](design.md#tdec-030)
+**TDEC-031 已整体签收。** 一张已经展示的卡可能同时遇到旧页点击、原页改稿和对话续办。员工也可能只问“提交了吗”。本章把这些入口分别接到同一份 Java 权威记录上，给出何时可以产生副作用、并发时谁胜出、回执丢失时员工能知道什么。普通办理仍由主模型自主选择；以下时序只在对应事件确实发生时启动。[TDEC-028](design.md#tdec-028) · [TDEC-029](design.md#tdec-029) · [TDEC-030](design.md#tdec-030)
 
 ### 4.1 同一主模型怎样提出受控请求
 
 | 模型表达方案 | 对本项目的影响 | 签收结论 |
 | --- | --- | --- |
-| 在现有 Tool Calling 中增加一个 Harness 本地控制工具 | 沿用本轮模型请求、调用 ID、Schema 校验及 Tool Result 配对；需要显式扩充模型可见目录和本地来源过滤。 | 已选用。独立撤回、只查进度和有条件续办都能单独留下可测的调用。 |
-| 在普通回复旁增加专用结构化输出字段 | 模型侧仍是最多 9 项业务工具。适配器需另行交付字段、保留其来源，并验证与原生调用同一响应时的配对、重投和展示。 | 未采用独立输出协议。 |
+| 在现有 Tool Calling 中增加一个 Harness 本地控制工具 | 沿用本轮模型请求、调用 ID、Schema 校验及 Tool Result 配对；需要显式扩充模型可见目录和本地来源过滤。 | 已选用。独立只查进度和有条件续办都能单独留下可测的调用。 |
+| 在普通回复旁增加专用结构化输出字段 | 模型侧仍是最多 7 项业务工具。适配器需另行交付字段、保留其来源，并验证与原生调用同一响应时的配对、重投和展示。 | 未采用独立输出协议。 |
 
-**可见集合（TDEC-031）。** 已签收的 Java MCP 目录包含 11 项待实施的业务契约，9 项可由模型提议，2 项仅供程序内部调用。Harness 单独注册和执行 handle_review_request，模型最多可见 10 项工具。业务工具遵循 TDEC-019 交集，本地工具按实现、所需 Java 入口及员工工具级授权筛选用途，用途为空则省略。办理阶段不参与过滤，同名 MCP 发现项不替代本地实现。
+**可见集合**　TDEC-037 修订后，9 项 MCP 中最多 7 项供模型提议，加上 1 项本地工具。按实际权限收窄。
 
-**签收输入。** 一次调用提出一个对象上的一种员工请求。模型提供实际草稿 UUID；独立撤回必须指明那张已展示的 Review。核对和续办可提供已有卡引用，否则仅在本次获权证据和 Java 记录可唯一定位所问原操作时办理。多个历史操作均可能符合时先澄清，不能按创建时间猜测。下列为全权限时的模型 Schema，实际投影可收窄 purpose 枚举。不同的续办用途让 Java 能校验员工当下请求的具体操作权限。完整登记见[本地控制工具契约](handle-review-request.contract.json)。
+**输入输出**　见[本地机器契约](handle-review-request.contract.json)。每次指定一个 draftId 及 check_submission、resume_fields、resume_review 之一。可选 reviewId，目标不唯一时先澄清。身份、操作引用、授权和稳定键由程序核实或绑定。每个原生调用按原 ID 配对一个结果，区分确定回执、未执行和执行结果未定。
 
-```json
-{
-  "type": "object",
-  "additionalProperties": false,
-  "required": ["purpose", "draftId"],
-  "properties": {
-    "purpose": {
-      "type": "string",
-      "enum": ["check_submission", "withdraw_exclusion", "resume_fields", "resume_files", "resume_review"]
-    },
-    "draftId": {"type": "string", "format": "uuid"},
-    "reviewId": {"type": "string", "minLength": 1, "pattern": "\\S"}
-  },
-  "if": {"properties": {"purpose": {"const": "withdraw_exclusion"}}},
-  "then": {"required": ["reviewId"]}
-}
-```
-
-优先沿用模型侧输入 Schema 的适配方式。目标适配器如不支持条件关键字，可下发这三个封闭字段并在描述中说明撤回必带 reviewId；Harness 始终执行完整 Schema、UUID 和引用检查。员工身份、原输入事件、展示凭据、授权、operationId、requestKey 及业务修改载荷均由其各自可信入口或原业务工具处理。输出协议采用现有 assistant.toolCalls 和按原 ID 唯一配对的 tool 消息。控制工具返回本次用途、已核实且可披露的目标和事实，并标明来源。例如“Java 确认 R1 已失效”“Java 返回 O1 仍 pending”或“Harness 已拒绝且未外发”。实际未取得结论用 TDEC-015 的 Harness 未定观察；内部核对回执按原业务语义投影，不虚构第二个模型调用。
-
-**与普通 Tool Call 同时出现。** Executor 在该批任何可能冲突的写入外发前识别本批涉及的目标与用途。对同稿的“明确续办＋改金额”，须先解除原操作门禁，之后仍校验原 patch 的可信版本及参数；遇版本变化，旧提议不得外发或换版重放。“撤回 R1＋准备替换卡”须先取得 R1 失效的确定回执。受控步骤未定时，对依赖项返回 Harness 的“未执行”及原因；对于可能已送达的请求才报告未定。仅在同批中出现“查询进度”与写提议不能推导出员工要求关闭预留。互斥提议或目标不能确定时保留原业务记录并澄清。每个原生调用各获一次协议结果。独立对象的调度、一般并行、预算及故障后怎样接续执行留给 Executor，本章只约束会改变授权或业务结果的依赖。
+**与普通 Tool Call 同时出现。** Executor 在该批任何可能冲突的写入外发前识别本批涉及的目标与用途。对同稿的“明确续办＋改金额”，须先解除原操作门禁，之后仍校验原 patch 的可信版本及参数；遇版本变化，旧提议不得外发或换版重放。受控步骤未定时，对依赖项返回 Harness 的“未执行”及原因；对于可能已送达的请求才报告未定。仅在同批中出现“查询进度”与写提议不能推导出员工要求关闭预留。互斥提议或目标不能确定时保留原业务记录并澄清。每个原生调用各获一次协议结果。独立对象的调度、一般并行、预算及故障后怎样接续执行留给 Executor，本章只约束会改变授权或业务结果的依赖。
 
 ### 4.2 受控入口、授权与回执
 
-**跨服务怎样落到 Java。** 提交和原结果核对沿用两个内部 MCP 业务工具。对撤回和关闭，本章将其作为登录工作台事件处理的两个受限回传动作：Java 向受信助手交付员工事件 U42，Harness 以该事件引用、已核实用途及冻结目标回传给 Java 事件入口；该入口从服务端恢复员工与会话，调用 Review 失效或原 Operation 关闭服务，并把确定回执沿原调用返回。只接收来自受信服务、与原事件绑定且当前授权有效的请求，浏览器或模型提交的同形载荷不能调用该入口。拒绝通过普通 tool 名分派任意 Java 方法。此回传属于待新增的工作台事件接口，与 MCP 工具目录分别计数；不把仅面向 MCP 的委托令牌转作事件接口凭据。[既定 MCP 服务边界](design.md#6-tdec-001-独立助手服务与-mcp已确认)
+**跨服务调用**　提交和结果核对沿用两个内部 MCP 工具。明确续办触发的关闭通过 Java 私有 review-actions 回传，在当前员工身份、权限及原目标约束下取得确定回执。
 
 | 入口与实际触发 | 程序取证、调用与允许的结果 |
 | --- | --- |
-| Java 预检成功，Vue 展示 Review | prepare_review 复用平台正式字段、必传和附件规则的只读部分。待补和错误不会生成可提交卡。成功则持久保存该版不可变快照、随单件、排除件和冻结期限。Vue 渲染成功才经登录入口登记展示，Java 核实本人、Session 与原 Review，返回 presentationEventId。显示失败或展示登记未确认时按钮不可用；重显同一有效快照可恢复展示，旧卡失效后须展示新版。 |
-| 员工明确撤回 R1 的排除决定 | 主模型提议 withdraw_exclusion；Harness 核验当前员工原话、D1 与已展示 R1 的来源，Java 核验本人及该卡展示关联。采用当前审阅资料读取权（draftQuery、attachment:query）和本人对原卡的归属校验；不要求重新取得发起资格才可撤回自己的卡，撤回不授予新增审阅或提交权。锁内条件更新 R1，持久保存原消息依据；已经受理则返回原操作事实。若 A 仅已登记、B 尚未受理，撤回仍可先赢，此后 B 须拒绝失效资格。撤回的回执只证明原卡授权失效，说明图是否已归栏另看业务回执。 |
+| Java 预检成功，Vue 展示 Review | prepare_review 复用平台正式字段、必传和附件规则的只读部分。待补和错误不会生成可提交卡。成功则持久保存该版不可变快照和有效期。Vue 渲染成功才经登录入口登记展示，Java 核实本人、Session 与原 Review，返回 presentationEventId。显示失败或展示登记未确认时按钮不可用；重显同一有效快照可恢复展示，旧卡失效后须展示新版。 |
 | 员工点击已展示卡片的“确认提交” | 登录按钮处理程序绑定展示与点击。Java 登记权威 R1/E1/O1 后，受控事件处理程序按此绑定经内部 submit_reviewed 提交。原会话 Run 已退出仍可办理。模型控制工具的用途枚举没有提交入口，聊天文本、文件内容及伪造的点击引用均不能创建提交授权。 |
 | 后续查询进度、再点已登记的旧卡，或拟办动作依赖原操作 | 本次相关访问成立后，Harness 或登录按钮处理程序按本人原绑定调用 get_submission_result。Java 依原结果读取权限核实；展示实例还须具备实例读取权。纯查询只返回事实，即使 O1 仍是开放预留也保留原状。首次超时、输入重投、原 Run 恢复以及另笔申请均不构成新查询。 |
-| 员工明确继续修改原稿或重新审阅 | 主模型提议对应 resume 用途。按本人 D1/R1/O1 先只读核对。已成功或由别处发起，只展示获权事实。若仍可能是开放预留，由受控 Java 入口按请求用途复核普通字段保存、附件归栏或审阅权限，与提交互斥地核实并决定是否关闭。没有待解预留且具备可靠依据时按普通业务办理；证据缺失、查询不可用或权威绑定不明时不放行依赖写。该入口本身不改字段、不移动文件、不创建新卡或实例。 |
+| 员工明确继续修改原稿或重新审阅 | 主模型提议对应 resume 用途。按本人 D1/R1/O1 先只读核对。已成功或由别处发起，只展示获权事实。若仍可能是开放预留，由受控 Java 入口按请求用途复核普通字段保存或审阅权限，与提交互斥地核实并决定是否关闭。没有待解预留且具备可靠依据时按普通业务办理；证据缺失、查询不可用或权威绑定不明时不放行依赖写。该入口本身不改字段、不移动文件、不创建新卡或实例。 |
 
-**写入前的绑定。** 对撤回和可能关闭的续办，任何受控写外发前都须固定当前员工输入、调用标识、用途、原草稿及目标 R1，需关闭时还须固定原 O1。优先复用原调用的受保护写绑定和稳定键表示这份实际请求，仅将其适用范围扩至这两类本地控制写。只读核对不产生写绑定。Java 把原输入及目标与失效／关闭事实一起持久记录，相同绑定取回同一效果，异载荷拒绝。输入重投沿原目标，不能重新解析到 R2/O2。即使可找回绑定，恢复本身也不授权自动重提正式提交或核对原结果。两类控制写的幂等、写前耐久、丢回执、异常恢复及具体持久化边界在 Tool Executor 统一设计和验证。[State 基线](design.md#tdec-013) · [续办关闭语义](#on-demand-close)
+**写入前的绑定。** 对可能关闭的续办，任何受控写外发前都须固定当前员工输入、调用标识、用途、原草稿及目标 R1，需关闭时还须固定原 O1。优先复用原调用的受保护写绑定和稳定键表示这份实际请求，用于本地控制写。只读核对不产生写绑定。Java 把原输入及目标与失效／关闭事实一起持久记录，相同绑定取回同一效果，异载荷拒绝。输入重投沿原目标，不能重新解析到 R2/O2。即使可找回绑定，恢复本身也不授权自动重提正式提交或核对原结果。控制写的幂等、写前耐久、丢回执、异常恢复及具体持久化边界在 Tool Executor 统一设计和验证。[State 基线](design.md#tdec-013) · [续办关闭语义](#on-demand-close)
 
-**员工看到的结果。** 对已进入撤回或关闭处理的请求，工作台在 Java 确定回执到达前只显示待确认或明确拒绝等已知事实。由 Harness 将与原请求、D1/R1/O1（按动作适用）匹配的 Java 回执投影为工作台的结果消息；带控制调用的同一模型响应中提前说出的成功文案不流式展示。关闭成功和改稿成功各需自己的回执。对已经到期或因别的原因失效的卡，说明核实到的原因，不冒称本次撤回成功。若只读核对证实此前已成功关闭，可补告原结果。普通自由回复的误报、漏提议仍须按 TDEC-018/030 做真实模型端到端验收。正式提交首次超时仍按 DEC-012 由 LLM 告知待确认并结束本轮。
+**员工看到的结果。** 对已进入关闭处理的请求，工作台在 Java 确定回执到达前只显示待确认或明确拒绝等已知事实。由 Harness 将与原请求、D1/R1/O1（按动作适用）匹配的 Java 回执投影为工作台的结果消息；带控制调用的同一模型响应中提前说出的成功文案不流式展示。关闭成功和改稿成功各需自己的回执。对已经到期或因别的原因失效的卡，说明核实到的原因。若只读核对证实此前已成功关闭，可补告原结果。普通自由回复的误报、漏提议仍须按 TDEC-018/030 做真实模型端到端验收。正式提交首次超时仍按 DEC-012 由 LLM 告知待确认并结束本轮。
 
 ### 4.3 点击后，哪个事务决定员工看到的结果
 
@@ -1294,10 +993,12 @@ sequenceDiagram
     U->>V: 点击已展示的 R1
     V->>J: 本人展示与点击 E1
     J->>J: A 登记 R1/E1/O1 并提交
-    J-->>H: 原绑定可用于本次提交
+    J-->>H: 交付 review_confirm 事件
+    H->>J: 独立 Claim 领取首发资格
+    J-->>H: 首次领取返回 R1/E1/O1
     H->>J: submit_reviewed 携原绑定
     alt B 成功提交
-        J->>J: 启动实例、处理附件、更新草稿、消费授权、写 O1 成功
+        J->>J: 启动实例、更新草稿、消费授权、写 O1 成功
         J-->>H: 原实例和确定回执
     else B 已回滚
         J->>J: C 重新取得互斥权，证实可封闭才写明确拒绝
@@ -1313,14 +1014,12 @@ sequenceDiagram
 ```
 
 - **A 登记。** 同一 Review 的有效首次按钮点击在本人目标草稿及 Review 锁内登记，数据库以 reviewId 唯一约束仲裁。双击即使有 E1/E2 也只有一条开放预留，后续使用首次权威绑定。A 提交前禁止外发 B。A 已提交、B 尚未外发时进程中断，只留下可找回的预留。A 的响应丢失时按可信点击找回，单次查不到记录不能证明旧请求永不生效。
-- **B 受理与完成。** 按原平台部署、草稿，再按 Review、Operation 的一致锁序，在主库重读本人绑定、卡片有效期限、独立失效标记、版本、字段、附件、范围及权限。原页保存 860 后，旧 960 快照不得覆盖。通过后由原启动服务在同一业务事务中完成实例、随单与排除件迁移、草稿 CAS、授权消费及成功回执。B 提交才是 V1 同步受理与成功边界。原页先提交，能证明来源则回 superseded；证据冲突保留未定。[原平台提交路径](../../../ruoyi-flowable/src/main/java/com/ruoyi/flowable/service/process/WorkflowProcessDraftService.java#L300)
+- **B 受理与完成。** 按原平台部署、草稿，再按 Review、Operation 的一致锁序，在主库重读本人绑定、卡片有效期限、独立失效标记、版本、字段、附件、范围及权限。原页保存 860 后，旧 960 快照不得覆盖。通过后由原启动服务在同一业务事务中完成实例、草稿 CAS、授权消费及成功回执。B 提交才是 V1 同步受理与成功边界。原页先提交，能证明来源则回 superseded；证据冲突保留未定。[原平台提交路径](../../../ruoyi-flowable/src/main/java/com/ruoyi/flowable/service/process/WorkflowProcessDraftService.java#L300)
 - **C 拒绝或关闭。** 业务写已发生后出错，先完整回滚 B，再由独立事务以同一锁序重读权威事实。能证实业务拒绝和旧请求不可再执行，才写原 O1 的 rejected。对于员工明确续办，仅当 O1 确为未受理开放预留且本稿无本次或别处创建的实例，才同事务写 confirmed_not_started 并使 R1 授权永久失效。关闭先赢，迟到 B 不启动；B 先赢，返回原实例。B 回滚、C 未提交即崩溃时仍待确认。锁等待超时、ACTIVE、404、空实例列表、无权读取都不能封闭预留。真正已受理的操作由 Java 独立履约。[已签收的 A/B/C 边界](#submission-operation-boundary)
 
-### 4.4 附件归类、纠错与提交
+### 4.4 原平台附件保护
 
-1. **接收。** 登录上传入口校验本人、上传权限、限额及原件，成功后返回可核实的 fileRef。用途未明时保留获权上传；只咨询或只暂存不改稿。员工明确归属某一申请后，建稿或归栏可认领为该稿 DRAFT。栏位尚不清楚的以真实 draftId 和空栏保存，可跨轮找回，不能算已补足必传。
-2. **归栏或改栏。** Java 按原版本锁定本人活动稿和原件，校验源／目标栏可写性、归属、有效状态及最终全稿限制。一次变更将原件关联、表单引用、版本及普通写回执同事务提交；任一项失败则保留原分组和版本。明确归属但待定栏的项可与已知栏位一并保存。沿用 TDEC-027 的同原件受控更新，原页重新保存的差集仅覆盖有栏位的行，删稿仍覆盖该稿全部 DRAFT。[归栏与原页兼容](#assign-files-platform)
-3. **审阅与提交。** 审阅快照分别列出随单件和员工明确排除的待归栏件，缺必传项时仍待补。只有 B 成功才将随单项转 BOUND、排除项退回本人 TEMP，并按迁移时刻加卡上冻结的期限一次写入到期时间。期限无法兑现须重新展示。失败回滚原件归属，丢回执不续期，审批参与人仅能见随单件。原页不能借用助手卡的排除授权。[排除材料与授权](#prepare-review-authorization-boundary)
+DEC-017 取消对话附件办理。保留原有附件查询授权和原稿关联，禁止用普通字段操作写入或清空上传栏。审阅、点击与正式执行均须满足无附件边界。
 
 ### 4.5 中断、反馈与整章验收
 
@@ -1330,12 +1029,11 @@ sequenceDiagram
 
 | 入口或故障 | 实施验收的证据及通过条件 |
 | --- | --- |
-| 模型协议与权限 | 真实适配器分别跑直接回答、单个控制调用、与普通工具同批。核对出站工具名称、权限收窄后的用途、每个调用的唯一协议回执。伪造 operationId、授权参数、目标错配、同名 MCP 工具、缺少撤回目标均不能触发受保护写。 |
-| 意图正反例与反馈 | 撤回、续办各测明确要求、反问／假设、目标含糊、已明确但模型漏提，以及员工只要查状态。记录误触发与漏触发，错目标、误关或漏办均失败。向流式响应注入“已撤回／已关闭”、丢弃 Java 回执或投递别卡回执，工作台成功消息数必须为零。 |
-| 展示、撤回与点击 | 未展示、过期、他人点击、文字“确认提交”均零实例；A 前无有效卡则零新增 Operation。重放展示或撤回不复活旧卡。用独立连接分别让撤回、B 先获胜，并测 A 已登记而 B 未执行。仅凭登记不得报告已受理；已撤回 R1 的迟到点击不能启动，R2 保持原状。 |
-| 提交、双击与原页 | 双击只有一个权威 O1，原页先保存 860 时拒绝旧卡，原页先提交时反馈正确归属。分别在 Flowable 启动、附件迁移、草稿 CAS、授权消费或写成功回执后但提交前注入失败；独立连接检查无孤立实例、无部分变更，A 的记录仍可定位。 |
+| 模型协议与权限 | 真实适配器分别跑直接回答、单个控制调用、与普通工具同批。核对出站工具名称、权限收窄后的用途、每个调用的唯一协议回执。伪造 operationId、授权参数、目标错配、同名 MCP 工具、缺少续办目标均不能触发受保护写。 |
+| 意图正反例与反馈 | 续办各测明确要求、反问／假设、目标含糊、已明确但模型漏提，以及员工只要查状态。记录误触发与漏触发，错目标、误关或漏办均失败。向流式响应注入“已关闭”、丢弃 Java 回执或投递别卡回执，工作台成功消息数必须为零。 |
+| 展示与点击 | 未展示、过期、他人点击、文字确认均零实例。重复展示不复活旧卡，登记成功不代表业务受理。 |
+| 提交、双击与原页 | 双击只有一个权威 O1，原页先保存 860 时拒绝旧卡，原页先提交时反馈正确归属。分别在 Flowable 启动、草稿 CAS、授权消费或写成功回执后但提交前注入失败；独立连接检查无孤立实例、无部分变更，A 的记录仍可定位。 |
 | 丢回执、只查与续办 | 覆盖 A 后尚未外发、B 回滚 C 未落库、B 已成功但响应丢失。计数首次超时和改办他稿对 O1 的访问均为零。后续查询不写库；明确续办且 C 先赢才放行原稿，迟到 B 零启动。反向竞争展示原实例；关闭响应丢失后须凭原 O1 的确定回执再告成功。 |
-| 附件往返及跨轮 | 用已归栏和待归栏混合的真实文件，验证失败原组不变、改栏无需重传、原页保存保留待归栏件。整单成功时只有随单件入实例，排除件可由本人在冻结期限内访问；重投回执不更改到期时间。 |
 | 两种恢复 | 退出主 Run 后点击有效卡仍可完成；只恢复 Checkpoint 不重提、不核对。普通补问后的下一条输入仍能转办他稿。检查真实身份、同一 Session 多稿与原页交错时的最终事实。 |
 
 **签收状态。** 第 4 章整体签收。真实模型提议、工作台展示、MCP、MySQL／Flowable 原子性与故障注入仍须实施验收。[TDEC-031](design.md#tdec-031) · [联合事务验收](verification-plan.md#submission-joint-check) · [意图验收](verification-plan.md#action-validation-check)
@@ -1421,14 +1119,14 @@ sequenceDiagram
 1. **确定调用边界。** 验证服务身份，从实际接收路由确定 audience。从 Java 记录读取 eventId，匹配被分配的 clientId、审批 Session、仍开放的交付资格和截止时刻。场景必须允许本次入口。缺失、错配、过期与已关闭的引用都停止分派；对无权者不披露原事件及员工是否存在。即使多个事件同属一个 Session，也只接纳当前处理任务绑定的上下文，禁止按 Session 取“最近事件”。
 2. **恢复真实员工。** 用事件内的 loginRef 只读检查原 Redis 登录仍在且属于原 subject，再用 SysPermissionService.loadIdentity 获得有效账号、部门及当前权限，检查审批 Session 当前归属／访问权。实现一个按既有登录键取值的只读适配；避免调用可能延长网页 TTL 的 verifyToken、refreshIdentity。登出、原登录到期、账户禁用或改用新的登录实例后，旧事件均不能借新登录继续。Redis 或身份库不可用时拒绝新访问并给出依赖不可用；登录数据从旧备份回滚时，须先使可能复活的原登录失效再开放服务。[登录读取](../../../ruoyi-framework/src/main/java/com/ruoyi/framework/web/service/TokenService.java#L202) · [刷新路径](../../../ruoyi-framework/src/main/java/com/ruoyi/framework/web/service/TokenService.java#L333)
 3. **按真实入口及目标授权。** 发现仅发布获权目录，每个业务调用重新检查原用途上限、当前工具权限、员工对草稿／文件／Review／Operation 的归属与可见性，以及适用的版本、状态与事务门禁。真实按钮处理只从 Java 原点击关联取展示、Review 和预登记 Operation，并复验该张卡和当前提交资格。新员工消息即使原样引用旧点击，也不能触发提交。按需核对须有后续相关访问并指向本人原操作；撤回和关闭仍在工作台专用入口校验第 4 章条件。服务身份和事件真实性均不能证明模型的语义判断正确，员工看到成功依赖 Java 确定回执。[工作流身份解析](../../../ruoyi-flowable/src/main/java/com/ruoyi/flowable/identity/WorkflowIdentityResolver.java#L55) · [受控入口及竞争规则](#controlled-subprocesses)
-4. **恢复访问与恢复业务分别处理。** context 回执丢失可重取视图。Python／Java 重启后，原绑定及原登录仍有效才可重新建立访问；已关闭或超时的事件不能因重投或 Checkpoint 复活。新的相关员工事件按自己的登录获权，可在原业务规则内指向旧目标。服务端已受理的事务继续按原 Operation 履约。普通写和撤回／关闭的未知回执仍走原持久绑定及稳定键，恢复不得更换目标或凭新事件无条件重放。首次正式提交超时结束本轮；恢复访问、SDK 重连、重复交付都产生零次补提交、零次主动核对、零次轮询。
+4. **恢复访问与恢复业务分别处理。** context 回执丢失可重取视图。Python／Java 重启后，原绑定及原登录仍有效才可重新建立访问；已关闭或超时的事件不能因重投或 Checkpoint 复活。新的相关员工事件按自己的登录获权，可在原业务规则内指向旧目标。服务端已受理的事务继续按原 Operation 履约。普通写和关闭的未知回执仍走原持久绑定及稳定键，恢复不得更换目标或凭新事件无条件重放。首次正式提交超时结束本轮；恢复访问、SDK 重连、重复交付都产生零次补提交、零次主动核对、零次轮询。
 5. **错误与审计。** 分派前服务或原登录无法认证时拒绝，已认证但事件范围不成立时拒绝并隐藏对象差异，身份依赖暂不可用时返回不可用。实际业务已分派仍遵循原工具的错误与未定回执，不据断连推断写入失败。按受控审计记录服务身份、事件、Session、入口、关联调用／Operation 与校验结果，避免输出密钥和原 loginRef。分派通过后发生撤权不回滚已提交事实，受保护写入在原业务事务边界复核门禁。
 
 ### 5.4 Tool Registry 的记录、注册与契约判定
 
 | 记录及所有者 | 核心字段、键和生命周期 |
 | --- | --- |
-| 应用契约 · Python 随版本加载 | (source, name) 为键；source 取审批 MCP 或 harness_local。记录 access、实际输入／输出 Schema、审定模型描述、模型输入投影、可信处理目标及允许调用通道。内部项没有模型投影。分开加载 11 项业务清单和 1 项本地契约；重复登记或受保护写缺模型投影属于部署错误。 |
+| 应用契约 · Python 随版本加载 | (source, name) 为键；source 取审批 MCP 或 harness_local。记录 access、实际输入／输出 Schema、审定模型描述、模型输入投影、可信处理目标及允许调用通道。内部项没有模型投影。分开加载 9 项业务清单和 1 项本地契约；重复登记或受保护写缺模型投影属于部署错误。 |
 | 发布目录 · Java 随部署生成 | 显式登记工具名、实际 handler、输入／输出 Schema、普通或受控准入、权限判定。仅将已实现并可服务的 handler 发布。名称重复或 handler 与签收约束不一致，隔离该注册并标接入错误。启动后的目录版本由稳定排序的发布声明和部署修订计算；变化时换代。 |
 | 授权视图 · Java 每次边界核验 | authContextRef 是 Java 生成的不透明稳定范围引用，标识同一员工、原登录、审批 Session、clientId 与 audience。allowedMcp、allowedPurposes 是本次获准的标识集合，controlEndpoints 表示本地用途依赖的 Java 事件入口是否可用。scopeFingerprint 由排序后的有效集合和入口能力计算；可用作缓存键，不是授权凭证。 |
 | 发现快照 · Python 进程内 | 键为 (可信 Server 标识, 协商协议, 本地契约版本摘要, authContextRef, scopeFingerprint)。值含远端目录修订、过期时刻、逐名兼容结果和不可用原因、本次刷新代。按完整快照替换，重启后可重建。不同员工或同人不同登录不复用授权快照。 |
@@ -1447,7 +1145,7 @@ sequenceDiagram
 
 具体游标载荷至少绑定服务端 catalogRevision、scopeFingerprint、authContextRef、下一偏移和过期时刻。每页按固定工具名排序和相同权限视图截取；收到后续页请求时重验这些绑定。普通 tools/call 由 Client 在项目私有元数据中带上该工具登记时的 contractVersion 与实际 Schema 对的摘要，Java 在业务分派前与当前 handler 声明比较。若目录过期但工具契约相同，仍须按当前身份校验；契约已改变则明确返回“未分派／目录已变”并失效缓存。该响应不授权自动重放写入。首方扩展元数据须由 Client 从绑定取得，不能从模型 args 复制。
 
-**缓存与并发。** 初次连接、重连、契约部署变化、权限范围变化、有效期届满或 list_changed 通知使相应快照失效。候选初值为完整发现成功后 **60 秒**，只缓存说明和兼容性；Java 仍逐请求实时验权。每个缓存键只允许一个刷新者，其他使用方共享该次结果。刷新者记录起始代，逐页放入私有临时映射，发现结束时用 CAS 检查代仍一致才发布；迟到的旧刷新不能恢复已失效目录。重复游标、重复名、超出实现页数／描述体积预算、第二页失败或修订混杂，废弃整批。无可用完整快照时，隔离该 Server 的 MCP 路由，返回接入不可用；历史答复及独立撤回可在各自授权有效时继续。建议 T1 以每页至少 1 项、最多 16 页、累计 1 MiB 为 V1 资源上界做正负测试，测量实际 11 项目录后再调。用户筛选流程返回空集合与工具目录不可用应有不同反馈。
+**缓存与并发。** 初次连接、重连、契约部署变化、权限范围变化、有效期届满或 list_changed 通知使相应快照失效。候选初值为完整发现成功后 **60 秒**，只缓存说明和兼容性；Java 仍逐请求实时验权。每个缓存键只允许一个刷新者，其他使用方共享该次结果。刷新者记录起始代，逐页放入私有临时映射，发现结束时用 CAS 检查代仍一致才发布；迟到的旧刷新不能恢复已失效目录。重复游标、重复名、超出实现页数／描述体积预算、第二页失败或修订混杂，废弃整批。无可用完整快照时，隔离该 Server 的 MCP 路由，返回接入不可用；历史答复可在各自授权有效时继续。建议 T1 以每页至少 1 项、最多 16 页、累计 1 MiB 为 V1 资源上界做正负测试，测量实际 9 项目录后再调。用户筛选流程返回空集合与工具目录不可用应有不同反馈。
 
 **Registry 交付给模型适配器和 Executor 的接口。** 给定本次授权视图、模型适配能力及一份完整发现，Registry 输出两份同代数据：按签收清单顺序生成的 tools（本地项排最后），以及仅用于本轮执行的 name → {source, handlerRef, contractDigest, allowedPurposes} 映射。两者一起发布。业务项输出签收描述和投影 Schema；内部处理表独立持有，不与这个映射合并。同一动作送交 Executor 时携带原 toolCallId、name、args 及能定位原提议的引用；Executor 按原投影和当前权限交集分派，校验后方能注入可信参数。若原调用已冻结，以原绑定恢复；契约换代且不能证明原请求兼容时，不靠新版 Schema 补写旧请求。跨重启需要保留的最小投影证据（如原契约摘要、该用途是否已暴露）随原调用执行证据设计，归 Tool Executor 专项，不新增 State 根字段。
 
@@ -1457,13 +1155,13 @@ sequenceDiagram
 | --- | --- | --- |
 | 列可发起流程、读部署表单、列本人草稿 | 分别按 startList、start、draftList | 实际发起资格、部署配对与 V1 范围；本人草稿及可见摘要。 |
 | 读稿、建稿、改字段 | 详情须同时有 draftQuery 和 attachment:query；建稿及普通字段保存沿用 draftSave | 本人目标、部署、可读写字段、附件来源、原版本及未决冲突。 |
-| 读附件正文、归栏、准备审阅 | 读取原件须 attachment:query，按草稿详情取证另按该详情权限；归栏须 draftSave 和 attachment:query；预检须 draftQuery、attachment:query、draftSubmit | 对象归属、来源栏／目标栏、项目模型数据政策、正式材料及 Review 条件按对应契约检查。上传权限只用于真实上传入口。 |
-| 本地 check_submission、withdraw_exclusion | 前者须有原结果读取能力及可用的内部核对入口；后者须有审阅资料读取权和可用的 Java 事件失效入口。两者的读取权限组合均为 draftQuery 与 attachment:query | 查询须定位本人原操作，实例另校验读取权；撤回须核对本人已展示的特定卡。撤回无需重新获得发起资格，且可在独立失效入口可用时办理。 |
-| 本地 resume_fields、resume_files、resume_review | 三种用途均需能核对原结果、能进入受控关闭入口，且分别有改字段、归栏、准备审阅所需的权限 | 本次明确续办的目标、原绑定和开放预留须由 Java 重新核实。关闭确认只解除旧操作门禁，后续业务写仍受自己的权限和版本约束。 |
+| prepare_review | draftQuery、attachment:query、draftSubmit | 校验本人和真实无附件条件，见审阅契约。 |
+| 本地 check_submission | 可调用 get_submission_result | 原操作只读，显示实例需实例读取权限。 |
+| 本地 resume_fields、resume_review | 两种用途均需能核对原结果、能进入受控关闭入口，且分别有改字段、准备审阅所需的权限 | 本次明确续办的目标、原绑定和开放预留须由 Java 重新核实。关闭确认只解除旧操作门禁，后续业务写仍受自己的权限和版本约束。 |
 
 表中流程权限简称均带 workflow:process: 前缀，附件权限带 workflow: 前缀。若仅剩 check_submission，则本地工具只公布这一用途；全部用途消失则省略整个工具。登录失效、无 Session 访问权或统一模型数据政策禁止发送时，停止本次模型请求。仅撤销某项业务读取权、仍满足 DEC-015 历史使用条件时，允许基于原获权历史答“上次读到什么”，不能借旧结果声称已查到现值。[已签收的可见性基线](design.md#tdec-019) · [本地扩展](design.md#tdec-031)
 
-**从权限视图到调用的对照。** 假设 Java 为 E1 返回 allowedMcp 仅含 read_my_draft 和 get_submission_result，allowedPurposes 仅含 check_submission，且已发现这两个 MCP 入口。模型只看见 read_my_draft 与用途枚举只有 check_submission 的本地工具。模型选后者时 Harness 绑定本轮员工输入并定位本人原操作，经受控入口只读核对。随后撤销原结果读取权，两次调用间即使有旧目录，Java 也须拒绝新核对；下一次发送按新视图重新投影。反向对照：MCP 发现失败、工作台回传仍可用且员工有权，允许有依据地独立撤回指定 R1。用于检查顺序的断言是“上下文组装引发的业务预读为零”，身份核验、MCP 发现及实际业务调用分别计数。
+**从权限视图到调用的对照。** 假设 Java 为 E1 返回 allowedMcp 仅含 read_my_draft 和 get_submission_result，allowedPurposes 仅含 check_submission，且已发现这两个 MCP 入口。模型只看见 read_my_draft 与用途枚举只有 check_submission 的本地工具。模型选后者时 Harness 绑定本轮员工输入并定位本人原操作，经受控入口只读核对。随后撤销原结果读取权，两次调用间即使有旧目录，Java 也须拒绝新核对；下一次发送按新视图重新投影。用于检查顺序的断言是“上下文组装引发的业务预读为零”，身份核验、MCP 发现及实际业务调用分别计数。
 
 <a id="registry-identity-checks"></a>
 
@@ -1477,7 +1175,7 @@ sequenceDiagram
 | 丢失 context 响应，Python 或 Java 冷启动，重投原输入，首次 submit_reviewed 响应丢失 | 可重取视图或重建连接。核验仍开放的原交付时不签发员工 Token，Redis 不写委托键。已关闭事件不能继续分派。正式提交超时后统计补提交、即时结果查询与轮询均为零；新的相关访问只核对原 Operation。普通写／控制写恢复沿用原绑定，已受理操作由 Java 独立履约。 |
 | 变更属性顺序、改描述、破坏递归引用、改变必填或字段类型，接入同名控制工具 | 前两种可按规则匹配且模型仍用受审描述；破坏引用或约束漂移隔离目标工具。测试默认与显式方言、同名业务字段 description 仍参与约束、仅模型投影与 Java Schema 不同的正常输入。内部工具与 requestKey 等可信参数零暴露。 |
 | 末页中断、循环游标、授权在第二页改变、旧刷新晚于新刷新返回 | 整次未完成发现不发布；过期快照不复活；不同账号／登录互不复用。能力稳定时跨草稿名称和 Schema 一致，同轮正常组装额外发现和业务预读均为零。 |
-| 捕获真实出站模型请求及 Java 调用 | 全能力 9＋1。仅查询原结果时按实际授权收窄本地用途，无用途则省略本地工具。撤权后拒绝旧模型提议。以文本事件携真点击引用尝试提交、用普通 MCP 调用代替撤回／关闭均无副作用。真实展示、首次点击授权、再次点击仅核对、撤回／续办的误触发及漏触发、回执丢失与 Java 竞争按第 4 章验收。 |
+| 捕获真实出站模型请求及 Java 调用 | 全能力 7＋1。仅查询原结果时按实际授权收窄本地用途，无用途则省略本地工具。撤权后拒绝旧模型提议。以文本事件携真点击引用尝试提交、用普通 MCP 调用代替关闭均无副作用。真实展示、首次点击授权、再次点击仅核对、续办的误触发及漏触发、回执丢失与 Java 竞争按第 4 章验收。 |
 | 只撤业务读取权限、模型发送前失去原登录、审批 Session 失去访问权、MCP 目录不可用 | 按 DEC-015 决定合法历史复用。登录、Session 或统一政策不可核实时，历史外发为零。目录不可用与“本人无匹配流程”可区分。 |
 | T1 真实链路 | 记录私有入口和 TLS 终止点。两名权限不同的员工从网页登录、真实事件交付、context、MCP 发现到 list_startable_processes({})，与原工作台按部署和 DEC-014 过滤的完整集合对账。以撤权、登出与交错请求重测；分别记录登录核验、发现、业务调用次数。T1 验收身份与只读链路，真实提交竞争及恢复在 T5／T6 验收。 |
 
@@ -1508,24 +1206,24 @@ sequenceDiagram
 | --- | --- | --- |
 | 模型适配器 / Registry → Executor | 当前事件上下文、原 assistant 消息及其投影依据 → 按原 ID 接纳或拒绝的调用 | 首先检查整批能否无损表示、调用 ID 唯一且能与原消息配对。缺失／冲突 ID 或无法解析成对象的原始参数使整批无法安全接纳，在外发前拒收。可表示但单项违反 Schema、名称未知或模型伪造 internal，只阻止相应项及其依赖项。 |
 | Executor → MCP Client | 登记的业务工具名、实际输入、Client 持有的契约与可信事件元数据 → 本次请求对应的响应或传输观察 | 按原模型 Schema 检查提议，再核对现权、可信目标和原证据；注入受保护参数后按实际输入 Schema 校验。Java 独立验权、校验对象。模型提供的同名受保护字段一律拒绝。 |
-| Executor → 本地 handle_review_request | 原事件、获准的 purpose、已核实目标 → 本地控制调用的一项结果 | 查询按真实相关访问走内部 get_submission_result。撤回／关闭走已签收的工作台受限回传。内部子步骤共用外层调用 ID 交付一项结果。submit_reviewed 的唯一入口是程序收到 Java 登记的有效卡片点击。 |
+| Executor → 本地 handle_review_request | 原事件、获准的 purpose、已核实目标 → 本地控制调用的一项结果 | 查询按真实相关访问走内部 get_submission_result。关闭走已签收的工作台受限回传。内部子步骤共用外层调用 ID 交付一项结果。submit_reviewed 的唯一入口是程序收到 Java 登记的有效卡片点击。 |
 | Executor → Context Assembly | 原消息及原调用顺序、可披露的确定回执或带来源的观察 → 每个有效 ID 一条协议 Tool Result | 全批逐项有交代后再提交下一次模型请求，仍须具备历史发送许可。原调用未执行、读取不可用、业务明确拒绝、写可能已送达分别呈现。 |
 
 ### 6.2 一批调用怎样串行执行
 
 **默认规则。** Executor 对同一批逐项分派，当前一项已返回或等待已超时，才考虑下一项。两个独立读也遵循此规则。超时返回控制权后，早先的请求仍可能在 Java 执行，相关写继续受未决门禁约束。同一 Session 的输入沿用主 Thread 有序入口；员工原网页和其他 Session 仍可并发，最终由 Java 的版本和锁裁决。串行规定执行方式，流程选择、工具选择、普通补问和下一轮是否继续仍由主模型决定。
 
-1. **通读原批，再发第一项可能冲突的写。** 只看本批已知的真实目标、共享 fileRef、特定 Review／Operation、原输入依据及已有未决写。识别第 4 章的必要门禁和相互矛盾的提议。一条文件名、普通 replyTo 或模型自填的目标都不能单独证明独立性。一次普通会话不会因此自动列草稿、读表单或查提交结果。
+1. **通读原批，再发第一项可能冲突的写。** 只看本批已知的真实目标、特定 Review／Operation、原输入依据及已有未决写。识别第 4 章的必要门禁和相互矛盾的提议。一条文件名、普通 replyTo 或模型自填的目标都不能单独证明独立性。一次普通会话不会因此自动列草稿、读表单或查提交结果。
 2. **通常取原顺序中下一项。** 若某项依赖同批一个已明确的受控前置动作，先办理该前置项并保存它自己的结果，轮到它原先的位置时直接复用。同一前置对同一目标只执行一次。参数缺失、对象不唯一、两个动作的先后含义不能确定时，仅阻止可能冲突的项并说明原因。普通数据依赖缺少真实值时交回模型重新提议。
-3. **每项分派前再验。** 核对原提议与当前权限、契约和目标事实。普通读直接调用。适用的写先按 §6.3 冻结。局部失败后继续处理可证明独立的项；共享目标、文件或依赖结果的项须有放行依据。原登录、事件或全局执行预算失效则停止新分派。业务权利局部收窄只影响相应调用。已经外发的写依据其真实回执或未定观察收尾。
+3. **每项分派前再验。** 核对原提议与当前权限、契约和目标事实。普通读直接调用。适用的写先按 §6.3 冻结。局部失败后继续处理可证明独立的项；共享目标或依赖结果的项须有放行依据。原登录、事件或全局执行预算失效则停止新分派。业务权利局部收窄只影响相应调用。已经外发的写依据其真实回执或未定观察收尾。
 4. **按原 ID 交付。** 必要前置动作可能改变外发顺序，但协议结果保持原调用顺序。已成功的局部操作保留实际效果。批次没有整批成功承诺或补偿回滚。
 
 | 例子 | 员工实际得到什么 |
 | --- | --- |
-| 第一项查杭州超时，第二项查苏州。两份已知草稿没有依赖 | 依次执行。杭州报告本次无法核实，苏州在当前授权及预算有效时仍可返回。只读工具自己的批量文件契约仍按文件给结果。 |
-| 同一稿第 8 版，先改金额再归栏，两项都依据原第 8 版 | 第一项确有变化则升到第 9 版，第二项仍以第 8 版送 Java，得到版本冲突；若首项无变化且仍为第 8 版，第二项可成功。原页抢先保存也按原版本处理。不得合并两项、借新版本重放或覆盖已改内容。[TDEC-027 验收](#assign-files-acceptance) |
-| 模型先提议准备新卡，后提议撤回同稿 R1；或先提议改稿，后提议明确续办 | 有明确依据时先核实指定卡已失效，或按原 O1 核对并在必要时关闭开放预留。取得 Java 确定回执、员工当前仍有权且原写依据有效，才放行依赖项。仅查进度不会关闭预留。若受控提议有误，也不能跳过它先做可能冲突的写。 |
-| 上游要建稿，下游写入使用尚未取得的 draftId；或两份稿争用同一附件 | 建稿符合条件可独立完成。给缺少真实目标的下游原 ID 一条“本次未执行”，模型取得真实结果后可再提议。文件归属未清的写等待澄清。无关申请仍可办理。 |
+| 第一项查杭州超时，第二项查苏州。两份已知草稿没有依赖 | 依次执行。杭州报告本次无法核实，苏州在当前授权及预算有效时仍可返回。 |
+| 同一稿第 8 版两次修改 | 前项更新后不换版本重放旧提议。 |
+| 同批先提议改稿再提议明确续办 | 先核对，确需关闭时须取得确定回执才允许关联写。 |
+| 上游要建稿，下游还没有 draftId | 不猜填 ID，未派发项按原调用闭合。 |
 
 ### 6.3 写前耐久与 Java 幂等
 
@@ -1575,11 +1273,11 @@ sequenceDiagram
 
 **Java 的写边界。** 复用原业务服务的权限、锁和版本校验。普通写以“员工、工具、requestKey”唯一定位原请求。Java 比对规范化后的目标、原版本和全部业务载荷，区分缺省与 null，保留数组顺序。先验当前访问权限及回执归属，已有同键同载荷回执即返回原事实，同键异载荷拒绝。首次执行才核对当前业务版本。数据库唯一约束处理并发首发，业务变更与原回执同事务提交；竞争者只消费赢家已提交的结果。无变化成功、prepare_review 的待补结果同样保留原回执。能封闭原请求才报告确定的业务拒绝。超时、仅观察到一次回滚或无法读取回执，均不足以证明早先的请求没有生效。[原草稿锁与保存路径](../../../ruoyi-flowable/src/main/java/com/ruoyi/flowable/service/process/WorkflowProcessDraftService.java#L225) · [普通写契约](tool-contracts.json)
 
-**控制写沿用同一机制。** 撤回将原输入、用途、草稿及已展示的 R1 固定在原控制调用。明确续办先按第 4 章核对，只有确需关闭时才绑定具体 R1、O1、冻结的回传参数及稳定键。Java 在各自固定动作范围内按键判重，锁内重读目标，业务变动与控制写回执同时提交。旧提交先赢则据实返回原操作；关闭先赢才解除依赖写门禁。只读核对不建写绑定，随后修改草稿用该修改调用自己的键。撤回或关闭成功的员工反馈必须等 Java 的确定回执。[受控入口与竞争规则](#controlled-subprocesses)
+**控制写沿用同一机制。** 明确续办先按第 4 章核对，只有确需关闭时才绑定具体 R1、O1、冻结的回传参数及稳定键。Java 在各自固定动作范围内按键判重，锁内重读目标，业务变动与控制写回执同时提交。旧提交先赢则据实返回原操作；关闭先赢才解除依赖写门禁。只读核对不建写绑定，随后修改草稿用该修改调用自己的键。关闭成功的员工反馈必须等 Java 的确定回执。[受控入口与竞争规则](#controlled-subprocesses)
 
 ### 6.4 故障恢复、只读取证与结果配对
 
-**先恢复原 Thread，再判断原调用。** 复用同 Session 单 Run 入口接管，重新验证原事件、登录和现权。恢复期间不选择“最近草稿”或请求模型重新生成丢失的写。下表中的普通写规则也适用于已形成冻结绑定的撤回／关闭。
+**先恢复原 Thread，再判断原调用。** 复用同 Session 单 Run 入口接管，重新验证原事件、登录和现权。恢复期间不选择“最近草稿”或请求模型重新生成丢失的写。下表中的普通写规则也适用于已形成冻结绑定的关闭。
 
 | 恢复时能证明的事实 | 本次允许的处理 |
 | --- | --- |
@@ -1589,7 +1287,7 @@ sequenceDiagram
 | 原事件关闭、权限失效、预算耗尽或去重保障无法证明 | 停止新的写分派。可能已送达的保持未定，依赖该结果的写暂缓。后来合法的新事件可按当前权限查旧回执，不能替换旧事件重放。已受理业务继续由 Java 履约。 |
 | 得到确定回执 | 核验来源、原调用、目标及工具输出 Schema，再按原 ID 合并。重送回执不产生第二个业务效果或协议结果；若回执相互矛盾，保留证据并停止冲突写，交由 Java 权威记录核实。历史回执中的 revision 只说明原操作当时的结果。 |
 
-**只读找回是能力，入口由复用试验决定。** 适用于四个 guarded 写和本地撤回／关闭的原回执。请求来自当前获权事件，按已认证员工、审批 Session、原输入引用、动作与原 requestKey 定位，并核对原绑定、目标及当前披露权限。命中只返回可披露的原确定回执；尚未查到则只报告“目前不能确认”。无权者不可由响应探知他人目标。任何分支均不得登记新键、创建业务记录、触发原写或解除门禁。
+**只读找回是能力，入口由复用试验决定。** 适用于三个 guarded 写和本地关闭的原回执。请求来自当前获权事件，按已认证员工、审批 Session、原输入引用、动作与原 requestKey 定位，并核对原绑定、目标及当前披露权限。命中只返回可披露的原确定回执；尚未查到则只报告“目前不能确认”。无权者不可由响应探知他人目标。任何分支均不得登记新键、创建业务记录、触发原写或解除门禁。
 
 源码核查中，原草稿详情按 draftId 返回当前稿；工作流运行事件审计按其外部事件语义取数。两者都不能直接回答“原键 K 是否已改过金额”。T3 先在已有 Java 私有访问边界上，以同一份权威回执试验命中、未命中和越权三种输入，并检查业务及去重写入数均为零。通过即复用；只有确实不能提供上述语义才加一个限于原动作的私有只读入口。该能力不增加 MCP 工具，也不复用提交结果查询来查普通写。[原草稿读取](../../../ruoyi-admin/src/main/java/com/ruoyi/web/controller/workflow/WfProcessDraftController.java#L88) · [运行事件审计](../../../ruoyi-admin/src/main/java/com/ruoyi/web/controller/workflow/WfRuntimeEventAuditController.java#L52)
 
@@ -1618,10 +1316,10 @@ sequenceDiagram
 | T2 · 原投影与当前授权不同，两名员工或不同 Run 交错 | 原先不可见的工具／用途不能因新授权而执行。现已撤权的旧提议也不放行。员工、事件、回执均不串用。本地查进度与内部核对只有一个外层协议结果。 |
 | T2/T3 · 在绑定提交前、提交确认丢失、绑定后外发前、Java 提交后回执保存前分别断开并冷启动 | 每笔外发都能在更早的耐久步骤中找回同一绑定。绑定不可证则零外发。恢复原键、原载荷、原版本，最多一次业务效果。连续重启不能重置重试额度，已消费回执只合并一次。 |
 | T3 · 两项同稿原第 8 版写入、另页抢先更新、同键同载荷并发到 Java、同键异载荷 | 确有变更时两项原第 8 版写最多一项成功；无变化不升版且有原回执。网页的新值不被覆盖。重包从原键取原结果，异载荷零新效果。 |
-| T3/T4 · 上游才会返回 draftId，或前项写未定；同批另有独立申请和共享文件 | 不代填猜测 ID。依赖写有“未执行”观察，可能已送达的写保留 UNKNOWN，可证独立的申请在授权与预算内继续。合法批量读中的逐文件失败仍按契约交付。 |
+| T3 · 同批中有依赖写和另一独立申请 | 不猜填 ID。受阻写标明未执行，可证独立的申请在授权与预算内继续。 |
 | T3 · 已失效事件遗留原键，以后续合法相关事件分别查命中、未命中、越权 | 经原私有读取路径试验回执可准确归属，三种查询均零业务写、零去重键写、零原工具重发。无权不披露，未命中不报失败、不解除门禁。记录能否复用及唯一缺口，再决定是否补最小入口。 |
 | T2/T6 · 写后 UNKNOWN，再取得确定回执；对照模型发送前／后重启 | 每次模型请求对原 ID 恰有一条 Tool Result。曾交付的 UNKNOWN 及员工当时对话保留，迟到事实只补一次；尚未投影时可直接用原回执。坏输出、恢复时 403 均不能覆盖未定原写。 |
-| T5/T6 · 撤回排在准备新卡之后，明确续办排在改稿之后；控制写回执丢失、重复输入、与旧提交争锁 | 首项冲突写在受控条件确定前零外发。恢复仍指原 R1/O1。关闭先赢则迟到提交零启动，提交先赢则返回原操作事实。控制写和后续改稿分别取得 Java 确定回执后才显示各自成功。 |
+| T5/T6 · 明确续办排在改稿之后；控制写回执丢失、重复输入、与旧提交争锁 | 首项冲突写在受控条件确定前零外发。恢复仍指原 R1/O1。关闭先赢则迟到提交零启动，提交先赢则返回原操作事实。控制写和后续改稿分别取得 Java 确定回执后才显示各自成功。 |
 | T5/T6 · 苏州首次提交失联，节点在外发边界恢复、Python 重启、重连、重投，再办杭州，之后员工回查苏州 | 新相关访问前计数为零的三项是额外 submit_reviewed、get_submission_result 和后台轮询。杭州可正常办理。之后只核对本人原 O1，实例最多一笔；未受理开放预留在纯查询后仍开放，已受理业务由 Java 独立履约。 |
 
 **签收结论。** [TDEC-033](design.md#tdec-033) 正式结束本章评审。重试机会证明不足即停止自动写；节点恢复对可能已送达的正式提交零重发。真实事务、只读路径复用与冷重启留在[实施验收](verification-plan.md#executor-implementation-check)。
@@ -1638,8 +1336,8 @@ sequenceDiagram
 | 同一 Python 服务 · Context Assembly、模型适配器、Tool Registry、MCP Client | M 调用上下文组装与原工具投影；适配器解析完整批次，Client 在每个请求注入可信事件引用。主模型提出语义动作。原生步参和服务凭据对模型不可见。 | T1 验 SDK 及权限隔离，T2 验协议配对和历史发送。 |
 | 同一 Python 服务 · Tool Executor 与受控事件入口 | P/X 复用同一执行器的准备／单次外发逻辑，原键、版本、权威回执依第 6 章。点击首发只由已登记的受控入口调用内部工具；两条路径共用传输及幂等交付。 | T2 验步骤，T3 验普通写，T5/T6 验控制写和提交。 |
 | Java `ruoyi-admin`、`ruoyi-framework` | 工作台登录入口、员工事件交付、MCP Server 的服务认证和逐请求员工身份恢复、展示／点击的 HTTP 入口。复用现有登录与权限服务，按方案 C 检查原登录、事件和现权。[工作流控制器](../../../ruoyi-admin/src/main/java/com/ruoyi/web/controller/workflow) · [现有权限服务](../../../ruoyi-framework/src/main/java/com/ruoyi/framework/web/service/SysPermissionService.java) | T1 双员工与撤权，T5 信任入口。 |
-| Java `ruoyi-flowable` 与业务库迁移 | 承担表单与对象授权、草稿合并和版本、附件、Review、写回执、Operation 及 A/B/C 事务。查询普通写原回执优先验证现有私有路径。Flowable 只推进真实实例。[草稿服务](../../../ruoyi-flowable/src/main/java/com/ruoyi/flowable/service/process/WorkflowProcessDraftService.java) · [原发起服务](../../../ruoyi-flowable/src/main/java/com/ruoyi/flowable/service/process/WorkflowProcessStartService.java) | T3～T6，用数据库、原页面及引擎共同核实效果。 |
-| Vue `ruoyi-ui` 工作台 | 复用登录、上传、表单与原详情；按稳定引用呈现回执、补问、Review、待确认状态。真实展示与点击经 Java 登记。断线重显同一结果。[工作台](../../../ruoyi-ui/src/views/index.vue) | T2 交付，T4 附件，T5 有效卡及人工提交，T7 回归。 |
+| Java `ruoyi-flowable` 与业务库迁移 | 承担表单与对象授权、草稿合并和版本、原稿附件保护、Review、写回执、Operation 及 A/B/C 事务。查询普通写原回执优先验证现有私有路径。Flowable 只推进真实实例。[草稿服务](../../../ruoyi-flowable/src/main/java/com/ruoyi/flowable/service/process/WorkflowProcessDraftService.java) · [原发起服务](../../../ruoyi-flowable/src/main/java/com/ruoyi/flowable/service/process/WorkflowProcessStartService.java) | T3、T5、T6，用数据库、原页面及引擎共同核实效果。 |
+| Vue `ruoyi-ui` 工作台 | 复用登录、表单与原详情；按稳定引用呈现回执、补问、Review、待确认状态。真实展示与点击经 Java 登记。断线重显同一结果。[工作台](../../../ruoyi-ui/src/views/index.vue) | T2 交付，T5 有效卡及人工提交，T7 回归。 |
 
 **Tool Contract 已结项。** [最后两项工具的签收结论](design.md#tdec-029)及[联合实施验收](verification-plan.md#submission-joint-check)。
 

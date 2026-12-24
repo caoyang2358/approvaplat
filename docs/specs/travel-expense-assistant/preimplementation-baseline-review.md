@@ -1,6 +1,6 @@
 # ApprovaPlat V1 审批助手实施前基线审查
 
-2026-12-17 执行顺序调整见[正式计划 §9](verification-plan.md#implementation-stages)。本页保留原始评审。
+**2026-12-20 现行入口**　按 [DEC-017](spec.md#2-已确认的产品决定)、[TDEC-037](design.md#tdec-037) 和[正式阶段计划](verification-plan.md#implementation-stages)执行。T4 已取消。下文的原始评审、历史实验及旧工具数量不新增实施要求。
 
 **2026-12-02 · 可以启动 T0。** 产品边界、工具契约、会话与恢复、模块归属和验收路径可以互相追溯。本次审查未发现需要重新签收的设计冲突。T0 的隔离环境、账号、数据使用范围及原工作台对照仍需实际准备；T1 的准入条件见[验证计划](verification-plan.md#t0-handoff)。
 
@@ -18,8 +18,8 @@
 | [state-schema-review.md](state-schema-review.md) | 已签收的 State v2 字段含义、所有者、写绑定和业务回执的边界，配合机器 Schema 阅读。 |
 | [application-state.schema.json](application-state.schema.json) | 唯一现行 Application State 结构。根为 `schemaVersion` 和 `messages`。 |
 | [context-assembly-review.md](context-assembly-review.md) | 已签收的模型请求投影、历史许可、容量与工具消息配对；同时保存协议、用量及语义实验。第 5 节的小窗口裁剪是历史对照。 |
-| [tool-contracts.json](tool-contracts.json) | 11 项 MCP 业务工具的机器契约，内含 11 组输入／输出 Schema、4 份单列的受控写模型投影和局部定义。5 项读工具复用签收输入。2 项内部工具仅供程序。 |
-| [handle-review-request.contract.json](handle-review-request.contract.json) | 单独签收的 Harness 本地控制工具。定义模型输入、5 个用途、目标绑定和结果语义。全权限时模型最多见 9 项 MCP 及 1 项本地工具。 |
+| [tool-contracts.json](tool-contracts.json) | 契约 v2。9 项 MCP 中 4 项查询、3 项受控写、2 项内部工具。 |
+| [handle-review-request.contract.json](handle-review-request.contract.json) | 1 项本地工具，3 种获权用途。加上 7 项模型可见 MCP，总上限 8。 |
 | [agent-loop-langgraph.md](agent-loop-langgraph.md) | 已签收的主图、四类入口、执行证据与交付。TDEC-034/035 落实 `sessionId = thread_id` 与 M/P/X/F。 |
 | [runtime-control.md](runtime-control.md) | TDEC-036 的预算、检查位置、停止、冷恢复实验及联合门槛。数值是实施校准起点。 |
 | [verification-plan.md](verification-plan.md) | 正式 AC 矩阵、专项故障窗口、T0～T7 交付和依赖。已运行的实验有独立标注。 |
@@ -85,7 +85,7 @@
 
 **会影响架构成立的验证**有四项。T1 若无法从可信交付事件恢复当前员工且隔离网页代理，停止依赖该路径的 MCP 联调。T2 若实际 Saver 或部署拓扑不能证明先持久化后外发及同会话唯一接管，暂停受影响的写。T3 若原键与业务写不能原子提交，不接受重试路径；私有读取路径不足时只补签收范围内的最小只读入口。T5/T6 若 Flowable 启动、草稿、附件及 Operation 无法在承诺的边界内提交或明确回滚，须先报告事务证据，不能将登记 A 当作成功，也不能靠 Python 自动重发补救。各项先做签收范围内的最小验证。
 
-## 5. 分阶段就绪与交接
+## 5. 分阶段就绪与交接（历史基线，现行依赖见[正式阶段计划](verification-plan.md#implementation-stages)）
 
 | 阶段与依赖 | 本阶段可运行的成果 | 可观察的退出判据 |
 | --- | --- | --- |
@@ -93,9 +93,6 @@
 | T1 · T0 | Java 私有 MCP 与 Python Registry/Client，按可信员工事件发真实只读请求。 | 与各自原页全分页对照一致；撤权及错误 Session 被拒，跨员工／Run 无串用，故障不会返回假空集。 |
 | T2 · T0；真实工具联调依赖 T1 | 同一主 Thread 接入真实模型适配、原生 Saver、Java 交付及 Vue，执行新输入、重投、补问与冷恢复。 | 单活动 Run、每个可接纳 Call 一项协议结果、恢复后已用机会未增加、越权历史零外发；强制耗尽预算后收尾。 |
 | T3 · T1；客户端联调依赖 T2 | 用真实 Java/MySQL 建稿、读稿、局部写，在断点处重试和只读找回回执。 | 同键同载荷最多一次业务效果，异载荷被拒，原页并发改值不被覆盖；失权和未命中不能触发回写。 |
-| T4 · T3、T0 文件数据使用范围 | 对获准测试附件执行上传、按需读、归栏、改栏与原页重开。 | AC-03/04 真实文件可复核，同名文件可区分，待归栏项保留，失败后原件与版本一致。 |
-| T5 · T2、T3；含附件的整体验收依赖 T4 | 展示有效卡、真实点击、登记 Operation、执行／拒绝／关闭并核实 Flowable 实例。 | 文字、过期或已改版的旧卡零发起；两次真实点击同一 Review 只对应一笔原操作；实例与随单／排除件一致。 |
-| T6 · T5 | 实际注入预留后、请求在途、已提交未得回执三个窗口故障。 | 相关新访问前额外提交、即时查、轮询各为零。新事件只查原 O，未决关闭与迟到提交互斥，其他草稿可办。 |
-| T7 · T1～T6 | 在隔离环境从 Vue 到 Flowable 跑真实业务场景、模型评估和原页回归。 | AC-01～14 逐项留证，AC-08 覆盖该员工范围内完整部署集合。未覆盖、跳过和失败单列。 |
+| T5、T6、T7 | 现有无附件提交架构、关键恢复验证、Agent Trace 与效果优化。 | 以当前计划为准，取消 T4 后不再依赖附件验收。 |
 
-阶段的开发责任、详细用例及证据要求沿用[验证计划](verification-plan.md#implementation-stages)。T0 具体操作和进入 T1 的条件见[T0 交接](verification-plan.md#t0-handoff)。后续编码 Agent 从[贡献指南](../../../CONTRIBUTING.md)进入当前阶段，先尝试局部适配或故障试验。真实实现若迫使改变已签收的授权、事务或恢复保证，凭复现证据和编号提交裁决。本轮完成基线审查及外审归档，正式 T0 工作仍待启动。
+阶段的开发责任、详细用例及证据要求沿用[验证计划](verification-plan.md#implementation-stages)。T0 具体操作和进入 T1 的条件见[T0 交接](verification-plan.md#t0-handoff)。后续编码 Agent 从[贡献指南](../../../CONTRIBUTING.md)进入当前阶段，先尝试局部适配或故障试验。真实实现若迫使改变已签收的授权、事务或恢复保证，凭复现证据和编号提交裁决。本审查归档时 T0 尚未启动，现行进度见上方计划。
